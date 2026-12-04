@@ -413,6 +413,7 @@ public class BrowserActivity extends Activity {
         corpo.put("cmd", cmd);
         byte[] dati = corpo.toString().getBytes(StandardCharsets.UTF_8);
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        biscotti(c, url);
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
@@ -426,6 +427,7 @@ public class BrowserActivity extends Activity {
           c.disconnect();
           if (dove == null) break;
           c = (HttpURLConnection) new URL(dove).openConnection();
+          biscotti(c, dove);
           c.setInstanceFollowRedirects(false);
           c.setConnectTimeout(15000);
           c.setReadTimeout(30000);
@@ -439,7 +441,7 @@ public class BrowserActivity extends Activity {
         c.disconnect();
         String t = o.toString("UTF-8");
         try { r = new JSONObject(t); }
-        catch (Exception e) { r = new JSONObject().put("ok", false).put("msg", "risposta non valida (HTTP " + code + ")"); }
+        catch (Exception e) { r = new JSONObject().put("ok", false).put("msg", t.contains("<html") || t.contains("<!DOCTYPE") ? "il motore chiede l'accesso Google (HTTP " + code + "): apri l'app in Dx-Zapp e rientra con Google" : "risposta non valida (HTTP " + code + ")"); }
       } catch (Exception e) {
         try { r = new JSONObject().put("ok", false).put("msg", String.valueOf(e.getMessage())); } catch (Exception x) { }
       }
@@ -449,9 +451,24 @@ public class BrowserActivity extends Activity {
           condividi(false);
           avviso("PIN non valido: riapri il browser dalla pagina dell'app AUTOBROWSER-X.");
         }
+        if (rr != null && !rr.optBoolean("ok") && condividi) erroreVisibile(cmd + ": " + rr.optString("msg"));
         if (fatto != null) fatto.fatto(rr);
       });
     });
+  }
+
+  // Le app installate dall'INSTALLER sono "Solo io" (accesso Google): le chiamate al motore portano i cookie Google della WebView di Dx-Zapp.
+  static void biscotti(HttpURLConnection c, String u) {
+    try { String k = CookieManager.getInstance().getCookie(u); if (k != null && !k.isEmpty()) c.setRequestProperty("Cookie", k); } catch (Exception e) { }
+  }
+
+  // Errori del motore sullo schermo (al massimo uno ogni 20 s, per non coprire la pagina).
+  long ultimoErrore = 0;
+  void erroreVisibile(String t) {
+    long ora = SystemClock.uptimeMillis();
+    if (ora - ultimoErrore < 20000) return;
+    ultimoErrore = ora;
+    avviso("AUTOBROWSER-X: " + t);
   }
 
   String leggiAsset(String n) {
