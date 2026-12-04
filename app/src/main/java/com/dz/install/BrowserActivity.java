@@ -59,6 +59,9 @@ import java.util.concurrent.Executors;
 
 public class BrowserActivity extends Activity {
   static final int SFONDO = 0xFF0E1A2B, AZZURRO = 0xFF4FC3F7, ROSSO = 0xFFD32F2F, GRIGIO = 0xFF37474F;
+  // Zoom con due dita anche sui siti che lo bloccano (meta viewport con user-scalable=no o maximum-scale=1).
+  static final String ZOOM = "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}"
+    + "m.content='width=device-width,initial-scale=1,minimum-scale=0.25,maximum-scale=5,user-scalable=yes';})()";
   static final long CONTROLLO_MS = 3000, COMANDI_MS = 2000, COMANDI_LENTO_MS = 5000, LENTO_DOPO_MS = 60000;
 
   final Handler h = new Handler(Looper.getMainLooper());
@@ -137,6 +140,7 @@ public class BrowserActivity extends Activity {
         prefs.edit().putString("ultima", u).apply();
         CookieManager.getInstance().flush();
         v.evaluateJavascript(pagina, null);
+        v.evaluateJavascript(ZOOM, null);
         statoDaMandare = true;
       }
     });
