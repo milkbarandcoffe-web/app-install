@@ -151,6 +151,7 @@ public class BrowserActivity extends Activity {
     LinearLayout giu = riga();
     bCondividi = tasto("", v -> condividi(!condividi));
     giu.addView(bCondividi, new LinearLayout.LayoutParams(0, dp(48), 1));
+    bCondividi.setTextSize(12);
     bStop = tasto("STOP", v -> stop());
     bStop.setBackgroundColor(ROSSO);
     giu.addView(bStop, new LinearLayout.LayoutParams(dp(96), dp(48)));
@@ -285,27 +286,32 @@ public class BrowserActivity extends Activity {
   // ---------- stato ----------
   // Legge la pagina con pagina.js; manda se forza o se e cambiata. Foto solo se non c'e il focus su una password.
   void mandaStato(boolean forza, String esito) {
-    web.evaluateJavascript(pagina + ";JSON.stringify(window.ABX?ABX.leggi():{url:location.href,titolo:document.title,pw:false,elementi:[]})", r -> {
+    web.evaluateJavascript(pagina + ";(function(){try{return JSON.stringify(window.ABX?ABX.leggi():{url:location.href,titolo:document.title,pw:false,elementi:[]})}catch(e){return JSON.stringify({errore:String(e&&e.message||e)})}})()", r -> {
       try {
         String js = new JSONArray("[" + r + "]").getString(0);
         JSONObject st = new JSONObject(js);
+        if (st.has("errore")) { segnale("lettura pagina: " + st.optString("errore"), false); return; }
         String impronta = st.optString("url") + "|" + st.optString("titolo") + "|" + st.optJSONArray("elementi");
         if (!forza && impronta.equals(ultimaImpronta)) return;
         ultimaImpronta = impronta;
         if (!esito.isEmpty()) st.put("esito", esito);
-        if (st.optBoolean("pw")) { manda(st, "stato", null); return; }
+        Risposta dopo = rr -> { if (rr != null && rr.optBoolean("ok")) segnale("pagina inviata", true); };
+        if (st.optBoolean("pw")) { manda(st, "stato", dopo); return; }
         foto(b64 -> {
           try { if (b64 != null) st.put("foto", b64); } catch (Exception e) { }
-          manda(st, "stato", null);
+          manda(st, "stato", dopo);
         });
-      } catch (Exception e) { /* pagina non leggibile (es. pagina vuota): si riprova al prossimo giro */ }
+      } catch (Exception e) { segnale("lettura pagina non riuscita (" + (r == null ? "vuota" : r.length() > 60 ? r.substring(0, 60) : r) + ")", false); }
     });
   }
 
   interface Foto { void fatto(String b64); }
 
   // Foto della WebView: JPEG lato lungo max 1080 px, qualita 60.
-  void foto(Foto f) {
+  void foto(Foto f0) {
+    final boolean[] dato = {false};
+    Foto f = b64 -> { if (dato[0]) return; dato[0] = true; f0.fatto(b64); };
+    h.postDelayed(() -> f.fatto(null), 3000); // se la foto non arriva, lo stato parte lo stesso
     int w = web.getWidth(), hh = web.getHeight();
     if (w <= 0 || hh <= 0) { f.fatto(null); return; }
     Bitmap b = Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888);
@@ -451,7 +457,7 @@ public class BrowserActivity extends Activity {
           condividi(false);
           avviso("PIN non valido: riapri il browser dalla pagina dell'app AUTOBROWSER-X.");
         }
-        if (rr != null && !rr.optBoolean("ok") && condividi) erroreVisibile(cmd + ": " + rr.optString("msg"));
+        if (rr != null && !rr.optBoolean("ok") && condividi) { erroreVisibile(cmd + ": " + rr.optString("msg")); segnale(cmd + ": " + rr.optString("msg"), false); }
         if (fatto != null) fatto.fatto(rr);
       });
     });
@@ -460,6 +466,14 @@ public class BrowserActivity extends Activity {
   // Le app installate dall'INSTALLER sono "Solo io" (accesso Google): le chiamate al motore portano i cookie Google della WebView di Dx-Zapp.
   static void biscotti(HttpURLConnection c, String u) {
     try { String k = CookieManager.getInstance().getCookie(u); if (k != null && !k.isEmpty()) c.setRequestProperty("Cookie", k); } catch (Exception e) { }
+  }
+
+  // Ultimo invio scritto sul tasto CONDIVIDI: verde "pagina inviata HH:mm:ss" oppure arancio con l'errore (per capire subito se arriva al motore).
+  void segnale(String t, boolean ok) {
+    if (!condividi) return;
+    String ora = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ITALY).format(new java.util.Date());
+    bCondividi.setText("CONDIVISO · " + (t.length() > 70 ? t.substring(0, 70) + "…" : t) + " " + ora);
+    bCondividi.setBackgroundColor(ok ? 0xFF2E7D32 : 0xFFEF6C00);
   }
 
   // Errori del motore sullo schermo (al massimo uno ogni 20 s, per non coprire la pagina).
