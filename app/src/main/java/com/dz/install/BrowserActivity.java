@@ -117,6 +117,9 @@ public class BrowserActivity extends Activity {
     s.setLoadWithOverviewMode(true);
     s.setUseWideViewPort(true);
     s.setSupportMultipleWindows(false);
+    s.setSupportZoom(true); // due dita per allargare o rimpicciolire (Daniel 04/12: la pagina non si vedeva tutta)
+    s.setBuiltInZoomControls(true);
+    s.setDisplayZoomControls(false);
     CookieManager.getInstance().setAcceptCookie(true);
     CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
     web.setWebChromeClient(new WebChromeClient());
