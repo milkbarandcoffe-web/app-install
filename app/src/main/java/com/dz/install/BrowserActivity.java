@@ -158,6 +158,7 @@ public class BrowserActivity extends Activity {
     tutto.addView(giu);
 
     setContentView(tutto);
+    tutto.setOnApplyWindowInsetsListener(this::bordi); // barre del telefono (sopra e sotto) fuori dalla pagina, come in MainActivity
     condividi(false);
     web.loadUrl(prefs.getString("ultima", "https://www.google.com"));
     h.post(giro);
@@ -172,6 +173,18 @@ public class BrowserActivity extends Activity {
       condividi(false);
       prefs.edit().putString("ponte", in.getStringExtra("ponte")).putString("pin", in.getStringExtra("pin")).apply();
     }
+  }
+
+  // Con target 35+ Android disegna l'app sotto le barre di sistema: si lascia lo spazio con il padding (anche per la tastiera).
+  @SuppressWarnings("deprecation")
+  android.view.WindowInsets bordi(View v, android.view.WindowInsets ins) {
+    if (Build.VERSION.SDK_INT >= 30) {
+      android.graphics.Insets x = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime() | android.view.WindowInsets.Type.displayCutout());
+      v.setPadding(x.left, x.top, x.right, x.bottom);
+      return android.view.WindowInsets.CONSUMED;
+    }
+    v.setPadding(ins.getSystemWindowInsetLeft(), ins.getSystemWindowInsetTop(), ins.getSystemWindowInsetRight(), ins.getSystemWindowInsetBottom());
+    return ins.consumeSystemWindowInsets();
   }
 
   LinearLayout riga() {
