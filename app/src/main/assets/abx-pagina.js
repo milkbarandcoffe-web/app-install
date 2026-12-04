@@ -1,4 +1,4 @@
-// AUTOBROWSER-X - pagina.js (bozza 0.1, 04/12/2026). Si inietta nella WebView dell'APK (evaluateJavascript).
+// AUTOBROWSER-X - pagina.js (0.2, 04/12/2026: anche div/li con cursore a manina; click con testo senza numero). Si inietta nella WebView dell'APK (evaluateJavascript).
 // ABX.leggi()  -> {url, titolo, elementi:[{n, tag, tipo, testo, valore, x, y, w, h}], pw:true se il focus e su una password}
 // ABX.esegui(c) -> esegue un comando {cmd:'click'|'type'|'key'|'scroll'|'goto'|'back', n, testo, dir} e risponde {ok, msg}
 // Regole: il valore dei campi password non esce mai; niente azioni su elementi nascosti.
@@ -16,7 +16,15 @@
   }
   function leggi() {
     var q = 'a[href],button,input,select,textarea,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[onclick],[contenteditable=true],summary,label[for]';
-    ELEM = [].filter.call(document.querySelectorAll(q), visibile).slice(0, 300);
+    var base = [].filter.call(document.querySelectorAll(q), visibile);
+    // Menu fatti con div/li cliccabili (es. sottomenu di Pienissimo): elementi con cursore a manina, solo il piu interno.
+    var mani = [].filter.call(document.querySelectorAll('div,li,span,td,img,svg,i'), function (e) {
+      if (base.indexOf(e) >= 0 || !visibile(e) || getComputedStyle(e).cursor !== 'pointer') return false;
+      var p = e.parentElement;
+      if (p && getComputedStyle(p).cursor === 'pointer' && (p.innerText || '').trim() === (e.innerText || '').trim()) return false;
+      return !e.closest(q) && !e.querySelector(q);
+    });
+    ELEM = base.concat(mani).slice(0, 300);
     var a = document.activeElement;
     return {
       url: location.href, titolo: document.title,
@@ -39,6 +47,16 @@
     try {
       c = c || {};
       var e = c.n != null ? ELEM[c.n] : null;
+      // click senza numero: elemento visibile piu piccolo che contiene il testo (maiuscole/minuscole non contano)
+      if (c.cmd === 'click' && c.n == null && c.testo) {
+        var t = String(c.testo).toLowerCase(), best = null, area = 1e12;
+        [].forEach.call(document.querySelectorAll('body *'), function (x) {
+          if (!visibile(x) || (x.innerText || '').toLowerCase().indexOf(t) < 0) return;
+          var r = x.getBoundingClientRect(); if (r.width * r.height < area) { area = r.width * r.height; best = x; }
+        });
+        if (!best) throw new Error('Testo "' + c.testo + '" non trovato nella pagina.');
+        e = best;
+      }
       if (c.n != null && (!e || !document.contains(e))) throw new Error('Elemento ' + c.n + ' non c\'e piu: rileggi la pagina.');
       if (c.cmd === 'click') { e.scrollIntoView({ block: 'center' }); e.click(); }
       else if (c.cmd === 'type') scrivi(e, String(c.testo || ''));
