@@ -43,5 +43,11 @@
       </intent-filter>
     </activity>
 
+    <!-- AUTOBROWSER-X: browser condiviso con Claude, aperto dalla pagina dell'app (dz-browser:) -->
+    <activity
+      android:name=".BrowserActivity"
+      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+      android:exported="false"
+      android:windowSoftInputMode="adjustResize" />
   </application>
 </manifest>

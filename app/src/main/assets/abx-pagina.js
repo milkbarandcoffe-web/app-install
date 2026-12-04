@@ -1,0 +1,54 @@
+// AUTOBROWSER-X - pagina.js (bozza 0.1, 04/12/2026). Si inietta nella WebView dell'APK (evaluateJavascript).
+// ABX.leggi()  -> {url, titolo, elementi:[{n, tag, tipo, testo, valore, x, y, w, h}], pw:true se il focus e su una password}
+// ABX.esegui(c) -> esegue un comando {cmd:'click'|'type'|'key'|'scroll'|'goto'|'back', n, testo, dir} e risponde {ok, msg}
+// Regole: il valore dei campi password non esce mai; niente azioni su elementi nascosti.
+(function () {
+  if (window.ABX) return;
+  var ELEM = [];
+  function visibile(e) {
+    var r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && r.bottom > -200 && r.top < innerHeight + 2000;
+  }
+  function testo(e) {
+    var t = e.getAttribute('aria-label') || e.innerText || e.value || e.placeholder || e.title || e.alt || '';
+    if (!t && e.labels && e.labels[0]) t = e.labels[0].innerText;
+    return String(t).replace(/\s+/g, ' ').trim().slice(0, 80);
+  }
+  function leggi() {
+    var q = 'a[href],button,input,select,textarea,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[onclick],[contenteditable=true],summary,label[for]';
+    ELEM = [].filter.call(document.querySelectorAll(q), visibile).slice(0, 300);
+    var a = document.activeElement;
+    return {
+      url: location.href, titolo: document.title,
+      pw: !!(a && a.type === 'password'),
+      elementi: ELEM.map(function (e, i) {
+        var r = e.getBoundingClientRect(), pw = e.type === 'password';
+        return { n: i, tag: e.tagName.toLowerCase(), tipo: e.type || e.getAttribute('role') || '', testo: pw ? '(password)' : testo(e),
+          valore: pw ? '' : String(e.value == null ? '' : e.value).slice(0, 80), x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+      })
+    };
+  }
+  function scrivi(e, t) {
+    if (e.type === 'password') throw new Error('Le password le scrive Daniel.');
+    e.focus();
+    var p = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value');
+    if (p && p.set) p.set.call(e, t); else if (e.isContentEditable) e.innerText = t; else e.value = t;
+    e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function esegui(c) {
+    try {
+      c = c || {};
+      var e = c.n != null ? ELEM[c.n] : null;
+      if (c.n != null && (!e || !document.contains(e))) throw new Error('Elemento ' + c.n + ' non c\'e piu: rileggi la pagina.');
+      if (c.cmd === 'click') { e.scrollIntoView({ block: 'center' }); e.click(); }
+      else if (c.cmd === 'type') scrivi(e, String(c.testo || ''));
+      else if (c.cmd === 'key') { ['keydown', 'keyup'].forEach(function (t) { e.dispatchEvent(new KeyboardEvent(t, { key: c.testo || 'Enter', bubbles: true })); }); if ((c.testo || 'Enter') === 'Enter' && e.form) e.form.requestSubmit ? e.form.requestSubmit() : e.form.submit(); }
+      else if (c.cmd === 'scroll') scrollBy(0, (c.dir === 'su' ? -1 : 1) * innerHeight * 0.8);
+      else if (c.cmd === 'goto') location.href = String(c.testo);
+      else if (c.cmd === 'back') history.back();
+      else throw new Error('Comando non previsto: ' + c.cmd);
+      return { ok: true };
+    } catch (er) { return { ok: false, msg: String(er.message || er) }; }
+  }
+  window.ABX = { leggi: leggi, esegui: esegui };
+})();

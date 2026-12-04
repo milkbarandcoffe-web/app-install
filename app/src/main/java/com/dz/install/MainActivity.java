@@ -686,6 +686,16 @@ public class MainActivity extends Activity {
       }
       return;
     }
+    // AUTOBROWSER-X: la pagina dell'app apre il browser con link del ponte e PIN (dz-browser:PIN|https://script.google.com/.../exec).
+    if (m.startsWith("dz-browser:")) {
+      int p = m.indexOf('|');
+      String pin = p > 11 ? m.substring(11, p).trim() : "", link = p > 0 ? m.substring(p + 1).trim() : "";
+      if (!pin.matches("[A-Za-z0-9]{4,32}") || !LINK_APP.matcher(link).matches()) { toast("Browser: link o PIN non validi"); return; }
+      Intent b = new Intent(this, BrowserActivity.class).putExtra("ponte", link).putExtra("pin", pin)
+          .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+      startActivity(b);
+      return;
+    }
     if (BuildConfig.UNICO && messaggioUnico(m, w)) return;
     if (m.equals("dz-api-on")) {
       if (apiOk || w == finMenu) return;

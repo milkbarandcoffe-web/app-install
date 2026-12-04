@@ -12,4 +12,6 @@ APK "NOME install": un APK per ogni app Google Apps Script.
 - Pagina principale senza zoom e senza bordi di sistema passati alla pagina (le app stanno intere nello schermo). ⚙ → Info mostra le misure della pagina.
 - Menu ⚙: Ricarica, Aggiorna l'app, Disinstalla l'app, Spegni interruttore API, Togli permessi Google, Esci da Google, Info.
 
+- AUTOBROWSER-X (04/12/2026): BrowserActivity = browser condiviso con Claude. Si apre dalla pagina dell'app AUTOBROWSER-X con il messaggio dz-browser:PIN|LINK_EXEC (link e PIN del ponte). `assets/abx-pagina.js` = copia di gas-codice/AUTOBROWSER-X/apk/pagina.js.
+
 idea e sviluppo by Daniel Zavan
