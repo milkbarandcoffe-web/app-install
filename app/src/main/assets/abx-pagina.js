@@ -167,6 +167,8 @@
       '#abx-laser span{position:absolute;left:0;top:100%;margin-top:6px;background:#ff1744;color:#fff;font:bold 14px sans-serif;padding:4px 8px;border-radius:8px;white-space:nowrap}';
     (document.head || document.documentElement).appendChild(st);
   }
+  // Scala della pagina (tasti − e + di Dx-Zapp = CSS zoom su html): il velo resta a grandezza normale e il laser al posto giusto.
+  function zz() { var z = parseFloat(getComputedStyle(document.documentElement).zoom); return z > 0 ? z : 1; }
   function togliVelo() { if (VELO && VELO.parentNode) VELO.parentNode.removeChild(VELO); VELO = null; }
   // Riquadro con il messaggio di Claude. sec > 0: sparisce da solo; altrimenti resta finche Daniel tocca OK. chat: tasto per tornare in chat.
   function velo(t, sec, chat) {
@@ -184,6 +186,7 @@
     }
     var ok = document.createElement('button'); ok.textContent = 'OK'; ok.onclick = togliVelo; tb.appendChild(ok);
     b.appendChild(tt); b.appendChild(tx); b.appendChild(tb); v.appendChild(b);
+    v.style.zoom = String(1 / zz());
     document.documentElement.appendChild(v); VELO = v;
     if (sec > 0) setTimeout(function () { if (VELO === v) togliVelo(); }, sec * 1000);
   }
@@ -198,9 +201,10 @@
     (function segui() {
       if (LASER !== l) return;
       if (Date.now() > fine || !document.contains(e)) { if (l.parentNode) l.parentNode.removeChild(l); LASER = null; return; }
-      var r = rett(e);
+      var r = rett(e), z = zz();
       // il riquadro del messaggio sta in basso; se il laser e in basso va in alto, cosi non lo copre
       if (VELO) { var giu = r.bottom > innerHeight * 0.55; VELO.style.top = giu ? '12px' : 'auto'; VELO.style.bottom = giu ? 'auto' : '12px'; }
+      l.style.zoom = String(1 / z); // rett() e gia in pixel dello schermo
       l.style.left = (r.left - 6) + 'px'; l.style.top = (r.top - 6) + 'px'; l.style.width = (r.width + 12) + 'px'; l.style.height = (r.height + 12) + 'px';
       requestAnimationFrame(segui);
     })();
