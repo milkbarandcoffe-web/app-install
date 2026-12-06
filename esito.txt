@@ -1,0 +1,9 @@
+== GET
+200 https://script.google.com/macros/s/AKfycbwtOMZZpkmGBHLNIGY3iYcfgg-2IDri3tVApFl1DeIbGRd67MAnQMtUxZksemIUOQcG4Q/exec
+<!doctype html>
+<html>
+<head>
+<script nonce="B-Xr85yd03Kxo-KwbLdSkA">window['ppConfig'] = {productName: '26981ed0d57bbad37e728ff58134270c', deleteIsEnforced:  false , sealIsEnforced:  false , heartbeatRate:  0.5 , periodicReportingRateMillis:  60000.0 , disableAllReporting:  false };(function(){'use strict';function k(a){var b=0;return function(){return b<a.length?{done:!1,value:a[b++]}:{done:!0}}}function l(a){var b=typeof Symbol!="undefined"&&Symbol.iterator&&a[Symbol.iterator];if(b)return b.call(a);if(typeof a.length=="number")return{next:k(a)};throw Error(String(a)+" is not an iterable or 
+== POST
+200 https://script.googleusercontent.com/macros/echo?user_content_key=AUkAhnQxm3oGuEdPM_SLbcwTta8kqMxvt3hNT4h9uP6cYg0T3fBdv3UI3Vxm7UBHiKwq3mbiIYlIdh2DObuBaJOVqC6cylB0eZjH7moxqr1XdTp1SzgcUxMa23bXcXtMHgqX5PQRE8Nu18lJLeCCNaPWPXRhIIR878eIeLBNruk80maUZVdBPGhQSZQTNNu8-DYbt1zBir6TjLydyXdUSskVclETkDS8WM-JHHL1LG6YuWQolipmcXTIhO9ksvAzlpIfJBoOZvnFE4D3j5y6GPL0ItDHr8X_Kg&lib=MplYFv0bRWuv6sA_ljjj9rOkperExGhJA
+{"ok":false,"msg":"PIN non valido"}
