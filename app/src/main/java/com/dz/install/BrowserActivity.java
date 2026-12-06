@@ -10,6 +10,9 @@
 // e foto in mezzo: un solo stato con foto e riepilogo a fine blocco. Se un comando va in errore, i successivi del blocco si saltano (esito "saltato").
 // Due linee di rete: comandi/esiti e stato/foto, cosi la foto non ferma i comandi. Comandi presi e non eseguiti (condivisione spenta,
 // browser chiuso) si chiudono con esito "annullato" invece di restare IN CORSO. Nuovo comando attendi: TESTO = testo da aspettare, N = secondi (max 60).
+// 06/12/2026 (richiesta utente: funzionare anche con il browser in secondo piano): modalita chiuso. Con CONDIVIDI acceso parte AbxServizio
+// (servizio in primo piano con notifica STOP/APRI): Android non congela Dx-Zapp e la pagina resta "importante" anche se non si vede.
+// Stesso motore aperto o chiuso, si passa da uno all'altro da soli. La foto da chiuso puo mancare (lo stato parte lo stesso).
 // 04/12/2026 (richiesta utente): prima versione, portata dall'APK di prova autobrowser-x dentro Dx-Zapp (regola: parte Android sempre in Dx-Zapp).
 package com.dz.install;
 
@@ -63,6 +66,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class BrowserActivity extends Activity {
+  static BrowserActivity attiva; // per lo STOP della notifica (AbxServizio)
   static final int SFONDO = 0xFF0E1A2B, AZZURRO = 0xFF4FC3F7, ROSSO = 0xFFD32F2F, GRIGIO = 0xFF37474F;
   // Zoom con due dita anche sui siti che lo bloccano (meta viewport con user-scalable=no o maximum-scale=1).
   static final String ZOOM = "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}"
@@ -91,6 +95,7 @@ public class BrowserActivity extends Activity {
     super.onCreate(b);
     prefs = getSharedPreferences("abx", MODE_PRIVATE);
     pagina = leggiAsset("abx-pagina.js");
+    attiva = this;
     Intent in = getIntent();
     if (in != null && in.getStringExtra("ponte") != null) prefs.edit().putString("ponte", in.getStringExtra("ponte")).putString("pin", in.getStringExtra("pin")).apply();
 
@@ -121,6 +126,8 @@ public class BrowserActivity extends Activity {
 
     FrameLayout mezzo = new FrameLayout(this);
     web = new WebView(this);
+    // Modalita chiuso: la pagina non viene declassata quando il browser non si vede (Android 8+).
+    if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
@@ -247,6 +254,8 @@ public class BrowserActivity extends Activity {
   @Override
   protected void onDestroy() {
     if (condividi) annullaCoda("browser chiuso");
+    AbxServizio.spegni(this);
+    if (attiva == this) attiva = null;
     h.removeCallbacksAndMessages(null);
     rete.shutdown(); // gli esiti gia in coda partono ancora
     reteStato.shutdownNow();
@@ -263,8 +272,16 @@ public class BrowserActivity extends Activity {
     condividi = on;
     bCondividi.setText(on ? "CONDIVISO CON CLAUDE (tocca per spegnere)" : "CONDIVIDI CON CLAUDE");
     bCondividi.setBackgroundColor(on ? 0xFF2E7D32 : GRIGIO);
-    if (on) { statoDaMandare = true; ultimaImpronta = ""; ultimoComando = SystemClock.uptimeMillis(); }
-    else annullaCoda("condivisione spenta");
+    if (on) {
+      statoDaMandare = true; ultimaImpronta = ""; ultimoComando = SystemClock.uptimeMillis();
+      // Notifica della modalita chiuso: da Android 13 serve il permesso (se Daniel dice no, il servizio va lo stesso senza notifica visibile).
+      if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7);
+      AbxServizio.accendi(this);
+    } else {
+      annullaCoda("condivisione spenta");
+      AbxServizio.spegni(this);
+    }
   }
 
   // Comandi presi dal ponte e non finiti: esito "annullato" nel foglio (prima restavano IN CORSO per sempre).
