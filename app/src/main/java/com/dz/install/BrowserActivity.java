@@ -5,6 +5,11 @@
 // che Claude ha scritto nel foglio e li esegue in ordine (ABX.esegui; goto, back, wait, shot in Java), poi manda l'esito e lo stato nuovo.
 // STOP: annulla i comandi in coda (anche nel foglio) e spegne la condivisione.
 // Regole: le password le scrive Daniel (pagina.js rifiuta type sulle password); il PIN resta solo nel telefono.
+// 06/12/2026 (richiesta utente: "deve funzionare bene per qualsiasi cosa"): comandi a blocchi. Tutti i comandi arrivati si eseguono di fila,
+// dopo ognuno si aspetta da soli che la pagina sia pronta (caricata e ferma da 0,5 s, max 6 s; 15 s se carica una pagina nuova), niente stato
+// e foto in mezzo: un solo stato con foto e riepilogo a fine blocco. Se un comando va in errore, i successivi del blocco si saltano (esito "saltato").
+// Due linee di rete: comandi/esiti e stato/foto, cosi la foto non ferma i comandi. Comandi presi e non eseguiti (condivisione spenta,
+// browser chiuso) si chiudono con esito "annullato" invece di restare IN CORSO. Nuovo comando attendi: TESTO = testo da aspettare, N = secondi (max 60).
 // 04/12/2026 (richiesta utente): prima versione, portata dall'APK di prova autobrowser-x dentro Dx-Zapp (regola: parte Android sempre in Dx-Zapp).
 package com.dz.install;
 
@@ -62,10 +67,10 @@ public class BrowserActivity extends Activity {
   // Zoom con due dita anche sui siti che lo bloccano (meta viewport con user-scalable=no o maximum-scale=1).
   static final String ZOOM = "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}"
     + "m.content='width=device-width,initial-scale=1,minimum-scale=0.25,maximum-scale=5,user-scalable=yes';})()";
-  static final long CONTROLLO_MS = 3000, COMANDI_MS = 2000, COMANDI_LENTO_MS = 5000, LENTO_DOPO_MS = 60000;
+  static final long CONTROLLO_MS = 3000, COMANDI_MS = 1500, COMANDI_LENTO_MS = 5000, LENTO_DOPO_MS = 60000;
 
   final Handler h = new Handler(Looper.getMainLooper());
-  final ExecutorService rete = Executors.newSingleThreadExecutor();
+  final ExecutorService rete = Executors.newSingleThreadExecutor(), reteStato = Executors.newSingleThreadExecutor();
   final ArrayDeque<JSONObject> coda = new ArrayDeque<>();
   SharedPreferences prefs;
   WebView web;
@@ -73,7 +78,9 @@ public class BrowserActivity extends Activity {
   Button bCondividi, bStop;
   TextView sopra;
   String pagina = "";
-  boolean condividi = false, eseguo = false, chiedo = false, statoDaMandare = false;
+  boolean condividi = false, eseguo = false, chiedo = false, statoDaMandare = false, carica = false;
+  JSONObject corrente = null;
+  final StringBuilder riepilogo = new StringBuilder();
   long ultimoControllo = 0, ultimiComandi = 0, ultimoComando = 0;
   String ultimaImpronta = "";
 
@@ -133,9 +140,10 @@ public class BrowserActivity extends Activity {
         return !("http".equals(sc) || "https".equals(sc)); // altri schemi (intent:, tel:, ...) non si aprono
       }
       @Override
-      public void onPageStarted(WebView v, String u, Bitmap f) { if (!indirizzo.hasFocus()) indirizzo.setText(u); }
+      public void onPageStarted(WebView v, String u, Bitmap f) { carica = true; if (!indirizzo.hasFocus()) indirizzo.setText(u); }
       @Override
       public void onPageFinished(WebView v, String u) {
+        carica = false;
         if (!indirizzo.hasFocus()) indirizzo.setText(u);
         prefs.edit().putString("ultima", u).apply();
         CookieManager.getInstance().flush();
@@ -237,7 +245,13 @@ public class BrowserActivity extends Activity {
   public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
 
   @Override
-  protected void onDestroy() { h.removeCallbacksAndMessages(null); rete.shutdownNow(); super.onDestroy(); }
+  protected void onDestroy() {
+    if (condividi) annullaCoda("browser chiuso");
+    h.removeCallbacksAndMessages(null);
+    rete.shutdown(); // gli esiti gia in coda partono ancora
+    reteStato.shutdownNow();
+    super.onDestroy();
+  }
 
   // ---------- link del ponte e PIN (arrivano dalla pagina dell'app, salvati nel telefono) ----------
   String ponte() { return prefs.getString("ponte", "").trim(); }
@@ -250,11 +264,24 @@ public class BrowserActivity extends Activity {
     bCondividi.setText(on ? "CONDIVISO CON CLAUDE (tocca per spegnere)" : "CONDIVIDI CON CLAUDE");
     bCondividi.setBackgroundColor(on ? 0xFF2E7D32 : GRIGIO);
     if (on) { statoDaMandare = true; ultimaImpronta = ""; ultimoComando = SystemClock.uptimeMillis(); }
-    else { coda.clear(); eseguo = false; mostra(null); }
+    else annullaCoda("condivisione spenta");
+  }
+
+  // Comandi presi dal ponte e non finiti: esito "annullato" nel foglio (prima restavano IN CORSO per sempre).
+  void annullaCoda(String perche) {
+    if (corrente != null) esito(corrente, false, "annullato: " + perche);
+    for (JSONObject c : coda) esito(c, false, "annullato: " + perche);
+    corrente = null;
+    coda.clear();
+    riepilogo.setLength(0);
+    eseguo = false;
+    mostra(null);
   }
 
   void stop() {
     coda.clear();
+    corrente = null;
+    riepilogo.setLength(0);
     eseguo = false;
     mostra(null);
     boolean era = condividi;
@@ -316,10 +343,10 @@ public class BrowserActivity extends Activity {
         ultimaImpronta = impronta;
         if (!esito.isEmpty()) st.put("esito", esito);
         Risposta dopo = rr -> { if (rr != null && rr.optBoolean("ok")) segnale("pagina inviata", true); };
-        if (st.optBoolean("pw")) { manda(st, "stato", dopo); return; }
+        if (st.optBoolean("pw")) { manda(st, "stato", dopo, reteStato); return; }
         foto(b64 -> {
           try { if (b64 != null) st.put("foto", b64); } catch (Exception e) { }
-          manda(st, "stato", dopo);
+          manda(st, "stato", dopo, reteStato);
         });
       } catch (Exception e) { segnale("lettura pagina non riuscita (" + (r == null ? "vuota" : r.length() > 60 ? r.substring(0, 60) : r) + ")", false); }
     });
@@ -364,17 +391,21 @@ public class BrowserActivity extends Activity {
   }
 
   // ---------- comandi ----------
+  // Un blocco = i comandi arrivati insieme. Uno dopo l'altro, con attesa automatica della pagina; stato e foto solo alla fine.
   void prossimo() {
-    if (!condividi) { coda.clear(); eseguo = false; mostra(null); return; }
+    if (!condividi) { annullaCoda("condivisione spenta"); return; }
     JSONObject c = coda.poll();
-    if (c == null) { eseguo = false; mostra(null); statoDaMandare = true; return; }
+    if (c == null) { fineBlocco(); return; }
     eseguo = true;
+    corrente = c;
     String cmd = c.optString("cmd"), testo = c.optString("testo");
     Object n = c.opt("n");
-    mostra(cmd + (n != null && n != JSONObject.NULL ? " #" + n : "") + (testo.isEmpty() ? "" : " \"" + (testo.length() > 40 ? testo.substring(0, 40) + "…" : testo) + "\""));
+    boolean conN = n != null && n != JSONObject.NULL && !String.valueOf(n).trim().isEmpty();
+    mostra(cmd + (conN ? " " + (String.valueOf(n).trim().matches("\\d+") ? "#" : "") + n : "") + (testo.isEmpty() ? "" : " \"" + (testo.length() > 40 ? testo.substring(0, 40) + "…" : testo) + "\""));
     switch (cmd) {
       case "goto":
         if (!testo.matches("(?i)^https?://.*")) { fine(c, false, "indirizzo non valido (serve http/https)"); return; }
+        carica = true;
         web.loadUrl(testo);
         fine(c, true, "");
         return;
@@ -387,6 +418,14 @@ public class BrowserActivity extends Activity {
         h.postDelayed(() -> fine(c, true, ""), ms);
         return;
       }
+      case "attendi":
+      case "waitfor": {
+        long max = 15000;
+        try { if (conN) max = Math.max(1, Math.min(60, Long.parseLong(String.valueOf(n).trim()))) * 1000; } catch (Exception e) { }
+        if (testo.trim().isEmpty()) { fine(c, false, "attendi: serve il testo da aspettare"); return; }
+        attendiTesto(c, testo, max, SystemClock.uptimeMillis());
+        return;
+      }
       case "shot":
         fine(c, true, "");
         return;
@@ -394,7 +433,7 @@ public class BrowserActivity extends Activity {
         try {
           JSONObject a = new JSONObject();
           a.put("cmd", cmd);
-          if (n != null && n != JSONObject.NULL) a.put("n", n);
+          if (conN) a.put("n", n);
           a.put("testo", testo);
           if ("scroll".equals(cmd)) a.put("dir", testo.trim().toLowerCase());
           web.evaluateJavascript(pagina + ";JSON.stringify(ABX.esegui(" + a + "))", r -> {
@@ -407,21 +446,76 @@ public class BrowserActivity extends Activity {
     }
   }
 
-  // Esito al ponte, poi stato nuovo (dopo 800 ms, per lasciare caricare la pagina), poi il comando dopo.
+  // attendi: controlla ogni 300 ms se il testo e visibile nella pagina.
+  void attendiTesto(JSONObject c, String t, long max, long t0) {
+    if (!condividi || corrente != c) return;
+    web.evaluateJavascript(pagina + ";(window.ABX?ABX.trova(" + JSONObject.quote(t) + "):false)", r -> {
+      if (!condividi || corrente != c) return;
+      if ("true".equals(r)) fine(c, true, "");
+      else if (SystemClock.uptimeMillis() - t0 >= max) fine(c, false, "testo \"" + t + "\" non comparso in " + (max / 1000) + " s");
+      else h.postDelayed(() -> attendiTesto(c, t, max, t0), 300);
+    });
+  }
+
+  // Esito subito al ponte (linea comandi, senza aspettare la risposta); poi attesa automatica e comando dopo.
+  // In errore: i comandi rimasti del blocco si saltano (la pagina non e quella prevista) e si manda lo stato.
   void fine(JSONObject c, boolean ok, String msg) {
+    if (!condividi || corrente != c) return;
+    corrente = null;
+    esito(c, ok, msg);
+    riepilogo.append(riepilogo.length() > 0 ? " · " : "").append(c.optString("id")).append(' ').append(c.optString("cmd")).append(ok ? " OK" : " ERRORE " + msg);
+    if (!ok) {
+      int saltati = 0;
+      for (JSONObject x : coda) { esito(x, false, "saltato: errore in " + c.optString("id")); saltati++; }
+      coda.clear();
+      if (saltati > 0) riepilogo.append(" · ").append(saltati).append(" comandi saltati");
+      fineBlocco();
+      return;
+    }
+    String cmd = c.optString("cmd");
+    if ("wait".equals(cmd) || "attendi".equals(cmd) || "waitfor".equals(cmd) || "shot".equals(cmd)) { h.post(this::prossimo); return; }
+    pronta(SystemClock.uptimeMillis(), this::prossimo);
+  }
+
+  // Attesa automatica: pagina caricata e senza modifiche da 0,5 s. Al massimo 6 s (15 s se sta caricando una pagina nuova): poi si va avanti lo stesso.
+  void pronta(long t0, Runnable dopo) {
+    h.postDelayed(() -> {
+      if (!condividi) { dopo.run(); return; }
+      long passati = SystemClock.uptimeMillis() - t0;
+      if (passati >= (carica ? 15000 : 6000)) { dopo.run(); return; }
+      if (carica) { pronta(t0, dopo); return; }
+      web.evaluateJavascript(pagina + ";JSON.stringify(window.ABX?ABX.pronta():{ms:0,rs:'loading'})", r -> {
+        boolean ok = false;
+        try {
+          JSONObject p = new JSONObject(new JSONArray("[" + r + "]").getString(0));
+          ok = !"loading".equals(p.optString("rs")) && p.optLong("ms") >= 500;
+        } catch (Exception e) { /* si riprova */ }
+        if (ok) dopo.run(); else pronta(t0, dopo);
+      });
+    }, 200);
+  }
+
+  // Fine blocco: un solo stato, con foto e riepilogo dei comandi; poi si chiedono subito i comandi nuovi.
+  void fineBlocco() {
+    eseguo = false;
+    corrente = null;
+    mostra(null);
+    String r = riepilogo.toString();
+    riepilogo.setLength(0);
+    statoDaMandare = false;
+    ultimoControllo = SystemClock.uptimeMillis();
+    ultimiComandi = 0;
+    if (condividi) mandaStato(true, r);
+  }
+
+  void esito(JSONObject c, boolean ok, String msg) {
     try {
       JSONObject e = new JSONObject();
       e.put("riga", c.optInt("riga"));
       e.put("ok", ok);
       e.put("msg", msg == null ? "" : msg);
-      manda(e, "esito", null);
+      manda(e, "esito", null, rete);
     } catch (Exception er) { }
-    String esito = c.optString("id") + " " + c.optString("cmd") + ": " + (ok ? "OK" : "ERRORE " + msg);
-    h.postDelayed(() -> {
-      if (!condividi) { prossimo(); return; }
-      mandaStato(true, esito);
-      h.postDelayed(this::prossimo, 300);
-    }, 800);
   }
 
   // ---------- ponte ----------
@@ -430,9 +524,11 @@ public class BrowserActivity extends Activity {
   static String errore(JSONObject r) { return r == null ? "" : ": " + r.optString("msg"); }
 
   // POST {k, cmd, ...} al link /exec. Google risponde con un redirect (302) verso la risposta: si segue a mano con GET.
-  void manda(JSONObject corpo, String cmd, Risposta fatto) {
+  void manda(JSONObject corpo, String cmd, Risposta fatto) { manda(corpo, cmd, fatto, rete); }
+  void manda(JSONObject corpo, String cmd, Risposta fatto, ExecutorService linea) {
     final String url = ponte(), k = pin();
-    rete.execute(() -> {
+    if (linea.isShutdown()) return;
+    linea.execute(() -> {
       JSONObject r = null;
       try {
         corpo.put("k", k);
