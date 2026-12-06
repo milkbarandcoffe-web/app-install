@@ -13,6 +13,10 @@
 // 06/12/2026 (richiesta utente: funzionare anche con il browser in secondo piano): modalita chiuso. Con CONDIVIDI acceso parte AbxServizio
 // (servizio in primo piano con notifica STOP/APRI): Android non congela Dx-Zapp e la pagina resta "importante" anche se non si vede.
 // Stesso motore aperto o chiuso, si passa da uno all'altro da soli. La foto da chiuso puo mancare (lo stato parte lo stesso).
+// 07/12/2026 (richiesta utente: velo trasparente per guidare Daniel): comandi scrivi, indica, chat in pagina.js 0.7; qui ruota
+// (TESTO orizzontale | verticale | auto) e abx://chat (tasto del velo) che apre l'app di Claude (o claude.ai se l'app non c'e).
+// 07/12/2026 (richiesta utente: "vedo sempre solo una piccola parte delle pagine"): tasti − e + nella barra in alto = scala della pagina
+// (CSS zoom 30-200%, ricordata e rimessa a ogni pagina); comando zoom (TESTO = percentuale, + o -).
 // 04/12/2026 (richiesta utente): prima versione, portata dall'APK di prova autobrowser-x dentro Dx-Zapp (regola: parte Android sempre in Dx-Zapp).
 package com.dz.install;
 
@@ -107,6 +111,8 @@ public class BrowserActivity extends Activity {
     su.addView(tasto("◀", v -> { if (web.canGoBack()) web.goBack(); }), new LinearLayout.LayoutParams(dp(44), dp(44)));
     su.addView(tasto("▶", v -> { if (web.canGoForward()) web.goForward(); }), new LinearLayout.LayoutParams(dp(44), dp(44)));
     su.addView(tasto("⟳", v -> web.reload()), new LinearLayout.LayoutParams(dp(44), dp(44)));
+    su.addView(tasto("−", v -> scala(-1, true)), new LinearLayout.LayoutParams(dp(40), dp(44)));
+    su.addView(tasto("+", v -> scala(1, true)), new LinearLayout.LayoutParams(dp(40), dp(44)));
     indirizzo = new EditText(this);
     indirizzo.setSingleLine(true);
     indirizzo.setTextSize(14);
@@ -144,6 +150,7 @@ public class BrowserActivity extends Activity {
       @Override
       public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
         String sc = r.getUrl().getScheme();
+        if ("abx".equals(sc)) { if ("chat".equals(r.getUrl().getHost())) apriChat(); return true; }
         return !("http".equals(sc) || "https".equals(sc)); // altri schemi (intent:, tel:, ...) non si aprono
       }
       @Override
@@ -156,6 +163,7 @@ public class BrowserActivity extends Activity {
         CookieManager.getInstance().flush();
         v.evaluateJavascript(pagina, null);
         v.evaluateJavascript(ZOOM, null);
+        scala(0, false);
         statoDaMandare = true;
       }
     });
@@ -446,6 +454,26 @@ public class BrowserActivity extends Activity {
       case "shot":
         fine(c, true, "");
         return;
+      case "zoom": {
+        String t = testo.trim();
+        if (t.equals("+") || t.equals("-")) scala(t.equals("+") ? 1 : -1, false);
+        else {
+          try { prefs.edit().putInt("scala", Math.max(30, Math.min(200, Integer.parseInt(t.replace("%", ""))))).apply(); scala(0, false); }
+          catch (Exception e) { fine(c, false, "zoom: TESTO = percentuale (30-200), + o -"); return; }
+        }
+        h.postDelayed(() -> fine(c, true, prefs.getInt("scala", 100) + "%"), 300);
+        return;
+      }
+      case "ruota": {
+        String t = testo.trim().toLowerCase();
+        int o = t.startsWith("oriz") || t.startsWith("land") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+          : t.startsWith("vert") || t.startsWith("port") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+          : t.isEmpty() || t.startsWith("auto") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED : -99;
+        if (o == -99) { fine(c, false, "ruota: TESTO orizzontale, verticale o auto"); return; }
+        setRequestedOrientation(o);
+        h.postDelayed(() -> fine(c, true, ""), 800); // il tempo di girare lo schermo
+        return;
+      }
       default:
         try {
           JSONObject a = new JSONObject();
@@ -490,7 +518,8 @@ public class BrowserActivity extends Activity {
       return;
     }
     String cmd = c.optString("cmd");
-    if ("wait".equals(cmd) || "attendi".equals(cmd) || "waitfor".equals(cmd) || "shot".equals(cmd)) { h.post(this::prossimo); return; }
+    if ("wait".equals(cmd) || "attendi".equals(cmd) || "waitfor".equals(cmd) || "shot".equals(cmd) || "ruota".equals(cmd)
+        || "scrivi".equals(cmd) || "indica".equals(cmd) || "chat".equals(cmd) || "zoom".equals(cmd)) { h.post(this::prossimo); return; }
     pronta(SystemClock.uptimeMillis(), this::prossimo);
   }
 
@@ -616,6 +645,27 @@ public class BrowserActivity extends Activity {
     if (ora - ultimoErrore < 20000) return;
     ultimoErrore = ora;
     avviso("AUTOBROWSER-X: " + t);
+  }
+
+  // Scala della pagina (tasti − e +): passi fissi, CSS zoom sull'intera pagina, cosi a meno di 100% si vede piu pagina (anche i siti
+  // che bloccano lo zoom con due dita). passo = -1, 0 (rimette quella salvata), +1.
+  static final int[] SCALE = {30, 40, 50, 60, 70, 80, 90, 100, 110, 125, 150, 175, 200};
+  void scala(int passo, boolean avvisa) {
+    int z = prefs.getInt("scala", 100), i = 0;
+    while (i < SCALE.length - 1 && SCALE[i] < z) i++;
+    if (passo != 0) { i = Math.max(0, Math.min(SCALE.length - 1, i + passo)); z = SCALE[i]; prefs.edit().putInt("scala", z).apply(); }
+    web.evaluateJavascript("(function(){var d=document.documentElement;if(d)d.style.zoom=" + (z == 100 ? "''" : "'" + z + "%'") + ";})()", null);
+    if (avvisa) Toast.makeText(this, "Pagina al " + z + "%", Toast.LENGTH_SHORT).show();
+  }
+
+  // Tasto APRI LA CHAT CON CLAUDE del velo: app di Claude se installata, altrimenti claude.ai.
+  void apriChat() {
+    try {
+      Intent i = getPackageManager().getLaunchIntentForPackage("com.anthropic.claude");
+      if (i == null) i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://claude.ai/new"));
+      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      startActivity(i);
+    } catch (Exception e) { avviso("Chat di Claude non apribile: " + e.getMessage()); }
   }
 
   String leggiAsset(String n) {

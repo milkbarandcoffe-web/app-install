@@ -12,6 +12,7 @@
 
   <queries>
     <package android:name="com.android.chrome" />
+    <package android:name="com.anthropic.claude" />
     <intent>
       <action android:name="android.intent.action.VIEW" />
       <data android:scheme="https" />
