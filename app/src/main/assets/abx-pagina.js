@@ -1,6 +1,8 @@
-// AUTOBROWSER-X - pagina.js (0.4, 06/12/2026: campi e pulsanti per nome, attesa automatica (ABX.pronta), attendi testo, tendine, key senza campo.
+// AUTOBROWSER-X - pagina.js (0.5, 06/12/2026, dalla prova ordine: caselle con stato acceso/spento (sel) e type "si"/"no" sulle caselle;
+//   nome del campo anche dall'etichetta vicina (sopra o a sinistra) quando non e collegata al campo.
+// 0.4, 06/12/2026: campi e pulsanti per nome, attesa automatica (ABX.pronta), attendi testo, tendine, key senza campo.
 //   0.3: testi visibili tra gli elementi; scroll dei riquadri interni. 0.2: div/li cliccabili, click per testo). Si inietta nella WebView di Dx-Zapp (evaluateJavascript).
-// ABX.leggi()  -> {url, titolo, elementi:[{n, tag, tipo, testo, valore, x, y, w, h}], pw:true se il focus e su una password}
+// ABX.leggi()  -> {url, titolo, elementi:[{n, tag, tipo, testo, valore, x, y, w, h, sel (solo caselle: true se spuntata)}], pw:true se il focus e su una password}
 // ABX.esegui(c) -> esegue un comando {cmd:'click'|'type'|'key'|'scroll'|'goto'|'back', n, testo, dir} e risponde {ok, msg}
 //   n = numero dell'elemento (dall'ultima lettura) OPPURE il nome del campo/pulsante (es. "Telefono"): il nome vale anche dopo che la pagina cambia.
 //   type senza n: testo "Nome campo :: valore". Su una tendina (select) sceglie la voce che contiene il testo.
@@ -46,8 +48,11 @@
       pw: !!(a && a.type === 'password'),
       elementi: ELEM.map(function (e, i) {
         var r = e.getBoundingClientRect(), pw = e.type === 'password';
-        return { n: i, tag: e.tagName.toLowerCase(), tipo: e.type || e.getAttribute('role') || '', testo: pw ? '(password)' : testo(e),
+        var o = { n: i, tag: e.tagName.toLowerCase(), tipo: e.type || e.getAttribute('role') || '', testo: pw ? '(password)' : testo(e),
           valore: pw ? '' : String(e.value == null ? '' : e.value).slice(0, 80), x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+        if (e.type === 'checkbox' || e.type === 'radio') o.sel = !!e.checked;
+        else if (e.getAttribute('aria-checked')) o.sel = e.getAttribute('aria-checked') === 'true';
+        return o;
       })
     };
   }
@@ -83,7 +88,26 @@
       nn.forEach(function (x) { p = Math.max(p, x === t ? 3 : x.indexOf(t) === 0 ? 2 : x.indexOf(t) >= 0 ? 1 : 0); });
       if (p > punti) { punti = p; best = e; }
     });
+    if (!best) best = vicino(t);
     if (!best) throw new Error('Campo "' + nome + '" non trovato. Campi visibili: ' + (visti.slice(0, 12).join(' | ') || 'nessuno'));
+    return best;
+  }
+  // Etichetta non collegata al campo (es. "Telefono *" sopra un campo con +39): testo visibile col nome, poi il campo piu vicino sotto o a destra (max 200 px).
+  function vicino(t) {
+    var campi = [].filter.call(document.querySelectorAll('input,textarea,select,[contenteditable=true],[role=textbox],[role=combobox]'), function (e) {
+      return visibile(e) && !/^(hidden|submit|button|reset|image)$/.test(e.type);
+    }), best = null, d = 200;
+    [].forEach.call(document.querySelectorAll('label,span,div,p,h1,h2,h3,h4,h5,h6,td,th,legend,strong,b'), function (x) {
+      var proprio = [].map.call(x.childNodes, function (k) { return k.nodeType === 3 ? k.nodeValue : ''; }).join(' ');
+      if (norm(proprio).indexOf(t) < 0 || !visibile(x)) return;
+      var a = x.getBoundingClientRect();
+      campi.forEach(function (e) {
+        var b = e.getBoundingClientRect();
+        if (b.top < a.top - 10 || b.left < a.left - 400) return;
+        var dd = Math.max(0, b.top - a.bottom) + Math.max(0, b.left - a.right) * 0.5;
+        if (dd < d) { d = dd; best = e; }
+      });
+    });
     return best;
   }
   // Elemento visibile piu piccolo col testo: prima quelli col testo uguale, poi quelli che lo contengono (maiuscole/minuscole non contano).
@@ -124,7 +148,13 @@
       else if (c.cmd === 'type') {
         if (!e) throw new Error('type: serve il numero o il nome del campo (N, oppure TESTO "Nome campo :: valore").');
         e.scrollIntoView({ block: 'center' });
-        if (e.tagName === 'SELECT') scegli(e, testo); else scrivi(e, testo);
+        if (e.tagName === 'SELECT') scegli(e, testo);
+        else if (e.type === 'checkbox' || e.type === 'radio') {
+          // "si"/"no": spunta o toglie solo se serve (un click su una casella gia spuntata la toglierebbe)
+          var vuoi = !/^(no|false|0|off)$/i.test(testo.trim());
+          if (e.checked !== vuoi) e.click();
+        }
+        else scrivi(e, testo);
       }
       else if (c.cmd === 'key') {
         e = e || document.activeElement || document.body;
