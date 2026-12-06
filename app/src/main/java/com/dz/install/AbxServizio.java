@@ -1,0 +1,86 @@
+// AUTOBROWSER-X dentro Dx-Zapp - idea e sviluppo by Daniel Zavan
+// 06/12/2026 (richiesta utente: "deve funzionare anche quando sono in chat"): modalita chiuso.
+// Servizio in primo piano acceso finche CONDIVIDI e attivo: tiene vivo Dx-Zapp (Android non lo congela in secondo piano)
+// cosi il browser continua a eseguire i comandi di Claude anche se Daniel e in un'altra app. Notifica fissa con STOP e APRI.
+// Il browser vero resta in BrowserActivity: se Daniel lo chiude (✕ o lo toglie dalle app recenti) il servizio si spegne.
+package com.dz.install;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+
+public class AbxServizio extends Service {
+  static final String CANALE = "abx", STOP = "com.dz.install.ABX_STOP";
+  static final int ID = 4711;
+  PowerManager.WakeLock sveglia;
+
+  static void accendi(Context c) {
+    Intent i = new Intent(c, AbxServizio.class);
+    try {
+      if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+    } catch (Exception e) { /* senza servizio il browser va lo stesso, solo in primo piano */ }
+  }
+
+  static void spegni(Context c) {
+    try { c.stopService(new Intent(c, AbxServizio.class)); } catch (Exception e) { }
+  }
+
+  @Override
+  public int onStartCommand(Intent in, int flags, int startId) {
+    if (in != null && STOP.equals(in.getAction())) {
+      BrowserActivity b = BrowserActivity.attiva;
+      if (b != null) b.runOnUiThread(b::stop);
+      stopSelf();
+      return START_NOT_STICKY;
+    }
+    Notification n = notifica();
+    if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+    else startForeground(ID, n);
+    if (sveglia == null) {
+      // Schermo spento: il telefono non si addormenta mentre Claude lavora (max 2 ore, poi Android la toglie da solo).
+      sveglia = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dxzapp:abx");
+      sveglia.setReferenceCounted(false);
+      sveglia.acquire(2 * 60 * 60 * 1000L);
+    }
+    return START_NOT_STICKY;
+  }
+
+  @SuppressWarnings("deprecation")
+  Notification notifica() {
+    NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+    if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CANALE) == null)
+      nm.createNotificationChannel(new NotificationChannel(CANALE, "AUTOBROWSER-X", NotificationManager.IMPORTANCE_LOW));
+    int f = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+    PendingIntent apri = PendingIntent.getActivity(this, 1,
+      new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP), f);
+    PendingIntent ferma = PendingIntent.getService(this, 2, new Intent(this, AbxServizio.class).setAction(STOP), f);
+    Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CANALE) : new Notification.Builder(this);
+    b.setSmallIcon(android.R.drawable.ic_menu_view)
+      .setContentTitle("AUTOBROWSER-X condiviso con Claude")
+      .setContentText("Funziona anche in secondo piano. Tocca per aprire il browser.")
+      .setOngoing(true)
+      .setContentIntent(apri)
+      .addAction(new Notification.Action.Builder(null, "STOP", ferma).build())
+      .addAction(new Notification.Action.Builder(null, "APRI", apri).build());
+    if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+    return b.build();
+  }
+
+  @Override
+  public void onDestroy() {
+    if (sveglia != null && sveglia.isHeld()) sveglia.release();
+    sveglia = null;
+    super.onDestroy();
+  }
+
+  @Override
+  public IBinder onBind(Intent i) { return null; }
+}

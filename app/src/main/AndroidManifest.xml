@@ -4,6 +4,11 @@
   <uses-permission android:name="android.permission.INTERNET" />
   <!-- Aggiorna DZ App: installa la versione nuova dentro l'app -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <!-- AUTOBROWSER-X modalita chiuso: servizio in primo piano mentre il browser e condiviso con Claude -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <queries>
     <package android:name="com.android.chrome" />
@@ -49,5 +54,14 @@
       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
       android:exported="false"
       android:windowSoftInputMode="adjustResize" />
+
+    <service
+      android:name=".AbxServizio"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Browser automatico guidato dall'utente: esegue i comandi mentre l'app e in secondo piano" />
+    </service>
   </application>
 </manifest>
