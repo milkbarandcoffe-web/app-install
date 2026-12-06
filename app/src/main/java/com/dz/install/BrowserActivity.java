@@ -13,6 +13,8 @@
 // 06/12/2026 (richiesta utente: funzionare anche con il browser in secondo piano): modalita chiuso. Con CONDIVIDI acceso parte AbxServizio
 // (servizio in primo piano con notifica STOP/APRI): Android non congela Dx-Zapp e la pagina resta "importante" anche se non si vede.
 // Stesso motore aperto o chiuso, si passa da uno all'altro da soli. La foto da chiuso puo mancare (lo stato parte lo stesso).
+// 07/12/2026 (richiesta utente: velo trasparente per guidare Daniel): comandi scrivi, indica, chat in pagina.js 0.7; qui ruota
+// (TESTO orizzontale | verticale | auto) e abx://chat (tasto del velo) che apre l'app di Claude (o claude.ai se l'app non c'e).
 // 04/12/2026 (richiesta utente): prima versione, portata dall'APK di prova autobrowser-x dentro Dx-Zapp (regola: parte Android sempre in Dx-Zapp).
 package com.dz.install;
 
@@ -144,6 +146,7 @@ public class BrowserActivity extends Activity {
       @Override
       public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
         String sc = r.getUrl().getScheme();
+        if ("abx".equals(sc)) { if ("chat".equals(r.getUrl().getHost())) apriChat(); return true; }
         return !("http".equals(sc) || "https".equals(sc)); // altri schemi (intent:, tel:, ...) non si aprono
       }
       @Override
@@ -446,6 +449,16 @@ public class BrowserActivity extends Activity {
       case "shot":
         fine(c, true, "");
         return;
+      case "ruota": {
+        String t = testo.trim().toLowerCase();
+        int o = t.startsWith("oriz") || t.startsWith("land") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+          : t.startsWith("vert") || t.startsWith("port") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+          : t.isEmpty() || t.startsWith("auto") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED : -99;
+        if (o == -99) { fine(c, false, "ruota: TESTO orizzontale, verticale o auto"); return; }
+        setRequestedOrientation(o);
+        h.postDelayed(() -> fine(c, true, ""), 800); // il tempo di girare lo schermo
+        return;
+      }
       default:
         try {
           JSONObject a = new JSONObject();
@@ -490,7 +503,8 @@ public class BrowserActivity extends Activity {
       return;
     }
     String cmd = c.optString("cmd");
-    if ("wait".equals(cmd) || "attendi".equals(cmd) || "waitfor".equals(cmd) || "shot".equals(cmd)) { h.post(this::prossimo); return; }
+    if ("wait".equals(cmd) || "attendi".equals(cmd) || "waitfor".equals(cmd) || "shot".equals(cmd) || "ruota".equals(cmd)
+        || "scrivi".equals(cmd) || "indica".equals(cmd) || "chat".equals(cmd)) { h.post(this::prossimo); return; }
     pronta(SystemClock.uptimeMillis(), this::prossimo);
   }
 
@@ -616,6 +630,16 @@ public class BrowserActivity extends Activity {
     if (ora - ultimoErrore < 20000) return;
     ultimoErrore = ora;
     avviso("AUTOBROWSER-X: " + t);
+  }
+
+  // Tasto APRI LA CHAT CON CLAUDE del velo: app di Claude se installata, altrimenti claude.ai.
+  void apriChat() {
+    try {
+      Intent i = getPackageManager().getLaunchIntentForPackage("com.anthropic.claude");
+      if (i == null) i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://claude.ai/new"));
+      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      startActivity(i);
+    } catch (Exception e) { avviso("Chat di Claude non apribile: " + e.getMessage()); }
   }
 
   String leggiAsset(String n) {

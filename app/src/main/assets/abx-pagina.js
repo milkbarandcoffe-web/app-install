@@ -1,11 +1,14 @@
-// AUTOBROWSER-X - pagina.js (0.6, 06/12/2026: click come un tocco vero (pointerdown/mousedown/pointerup/mouseup/click), cosi si aprono
+// AUTOBROWSER-X - pagina.js (0.7, 07/12/2026, richiesta utente: velo trasparente per guidare Daniel): scrivi (riquadro con messaggio,
+//   N = secondi, vuoto = finche OK), indica (laser rosso sul campo/pulsante N, TESTO = nota), chat (riquadro con tasto per tornare in chat con Claude).
+//   Gli elementi del velo (data-abx) non entrano nella lettura della pagina e non si cliccano per nome.
+// 0.6, 06/12/2026: click come un tocco vero (pointerdown/mousedown/pointerup/mouseup/click), cosi si aprono
 //   le tendine select2 e simili; type sulle tendine select2 (la select vera e nascosta, si usa il riquadro visibile accanto).
 // 0.5, 06/12/2026, dalla prova ordine: caselle con stato acceso/spento (sel) e type "si"/"no" sulle caselle;
 //   nome del campo anche dall'etichetta vicina (sopra o a sinistra) quando non e collegata al campo.
 // 0.4, 06/12/2026: campi e pulsanti per nome, attesa automatica (ABX.pronta), attendi testo, tendine, key senza campo.
 //   0.3: testi visibili tra gli elementi; scroll dei riquadri interni. 0.2: div/li cliccabili, click per testo). Si inietta nella WebView di Dx-Zapp (evaluateJavascript).
 // ABX.leggi()  -> {url, titolo, elementi:[{n, tag, tipo, testo, valore, x, y, w, h, sel (solo caselle: true se spuntata)}], pw:true se il focus e su una password}
-// ABX.esegui(c) -> esegue un comando {cmd:'click'|'type'|'key'|'scroll'|'goto'|'back', n, testo, dir} e risponde {ok, msg}
+// ABX.esegui(c) -> esegue un comando {cmd:'click'|'type'|'key'|'scroll'|'goto'|'back'|'scrivi'|'indica'|'chat', n, testo, dir} e risponde {ok, msg}
 //   n = numero dell'elemento (dall'ultima lettura) OPPURE il nome del campo/pulsante (es. "Telefono"): il nome vale anche dopo che la pagina cambia.
 //   type senza n: testo "Nome campo :: valore". Su una tendina (select) sceglie la voce che contiene il testo.
 // ABX.pronta() -> {ms: millisecondi dall'ultima modifica della pagina, rs: document.readyState}   ABX.trova(t) -> true se il testo e visibile
@@ -17,6 +20,7 @@
   try { new MutationObserver(function () { ULTIMA = Date.now(); }).observe(document.documentElement, { subtree: true, childList: true, characterData: true }); } catch (er) { }
   function norm(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim().toLowerCase(); }
   function visibile(e) {
+    if (e.closest && e.closest('[data-abx]')) return false; // velo di AUTOBROWSER: non fa parte della pagina
     var r = e.getBoundingClientRect(), s = getComputedStyle(e);
     return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && r.bottom > -200 && r.top < innerHeight + 2000;
   }
@@ -149,17 +153,75 @@
     e.value = o.value; o.selected = true;
     e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
   }
+  // ---------- 0.7: velo trasparente (messaggi, laser, chat) ----------
+  var VELO = null, LASER = null;
+  function stileVelo() {
+    if (document.getElementById('abx-stile')) return;
+    var st = document.createElement('style'); st.id = 'abx-stile'; st.setAttribute('data-abx', '1');
+    st.textContent = '@keyframes abxPulsa{0%,100%{box-shadow:0 0 0 3px rgba(255,23,68,.9),0 0 18px 6px rgba(255,23,68,.6)}50%{box-shadow:0 0 0 6px rgba(255,23,68,.5),0 0 32px 14px rgba(255,23,68,.35)}}' +
+      '#abx-velo{position:fixed;left:8px;right:8px;bottom:12px;z-index:2147483647;pointer-events:none;font:17px/1.35 sans-serif}' +
+      '#abx-velo .bx{pointer-events:auto;max-width:560px;margin:0 auto;background:rgba(14,26,43,.8);color:#fff;border:2px solid #4fc3f7;border-radius:14px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.4)}' +
+      '#abx-velo .tt{font-size:12px;color:#4fc3f7;font-weight:bold;margin-bottom:4px}#abx-velo .tb{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}' +
+      '#abx-velo button{font:bold 15px sans-serif;border:0;border-radius:10px;padding:10px 14px;background:#4fc3f7;color:#0e1a2b}#abx-velo button.sc{background:#a8d400}' +
+      '#abx-laser{position:fixed;z-index:2147483646;pointer-events:none;border-radius:10px;border:3px solid #ff1744;animation:abxPulsa 1s infinite}' +
+      '#abx-laser span{position:absolute;left:0;top:100%;margin-top:6px;background:#ff1744;color:#fff;font:bold 14px sans-serif;padding:4px 8px;border-radius:8px;white-space:nowrap}';
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function togliVelo() { if (VELO && VELO.parentNode) VELO.parentNode.removeChild(VELO); VELO = null; }
+  // Riquadro con il messaggio di Claude. sec > 0: sparisce da solo; altrimenti resta finche Daniel tocca OK. chat: tasto per tornare in chat.
+  function velo(t, sec, chat) {
+    stileVelo(); togliVelo();
+    var v = document.createElement('div'); v.id = 'abx-velo'; v.setAttribute('data-abx', '1');
+    var b = document.createElement('div'); b.className = 'bx';
+    var tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = 'CLAUDE';
+    var tx = document.createElement('div'); tx.textContent = t;
+    var tb = document.createElement('div'); tb.className = 'tb';
+    if (chat) {
+      var c = document.createElement('button'); c.className = 'sc'; c.textContent = 'APRI LA CHAT CON CLAUDE';
+      // Telefono: Dx-Zapp intercetta abx://chat e apre l'app di Claude. PC: claude.ai in una scheda nuova.
+      c.onclick = function () { togliVelo(); if (/Android/i.test(navigator.userAgent)) location.href = 'abx://chat'; else window.open('https://claude.ai/new', '_blank'); };
+      tb.appendChild(c);
+    }
+    var ok = document.createElement('button'); ok.textContent = 'OK'; ok.onclick = togliVelo; tb.appendChild(ok);
+    b.appendChild(tt); b.appendChild(tx); b.appendChild(tb); v.appendChild(b);
+    document.documentElement.appendChild(v); VELO = v;
+    if (sec > 0) setTimeout(function () { if (VELO === v) togliVelo(); }, sec * 1000);
+  }
+  // Laser: cerchio rosso che pulsa attorno all'elemento per 12 s e lo segue se la pagina scorre.
+  function laser(e, nota) {
+    stileVelo();
+    if (LASER && LASER.parentNode) LASER.parentNode.removeChild(LASER);
+    var l = document.createElement('div'); l.id = 'abx-laser'; l.setAttribute('data-abx', '1');
+    if (nota) { var s = document.createElement('span'); s.textContent = nota; l.appendChild(s); }
+    document.documentElement.appendChild(l); LASER = l;
+    var fine = Date.now() + 12000;
+    (function segui() {
+      if (LASER !== l) return;
+      if (Date.now() > fine || !document.contains(e)) { if (l.parentNode) l.parentNode.removeChild(l); LASER = null; return; }
+      var r = rett(e);
+      // il riquadro del messaggio sta in basso; se il laser e in basso va in alto, cosi non lo copre
+      if (VELO) { var giu = r.bottom > innerHeight * 0.55; VELO.style.top = giu ? '12px' : 'auto'; VELO.style.bottom = giu ? 'auto' : '12px'; }
+      l.style.left = (r.left - 6) + 'px'; l.style.top = (r.top - 6) + 'px'; l.style.width = (r.width + 12) + 'px'; l.style.height = (r.height + 12) + 'px';
+      requestAnimationFrame(segui);
+    })();
+  }
   function esegui(c) {
     try {
       c = c || {};
       var n = c.n, nome = null, testo = c.testo == null ? '' : String(c.testo), e = null;
+      if (c.cmd === 'scrivi' || c.cmd === 'chat') {
+        var sec = Number(n) > 0 ? Math.min(600, Number(n)) : 0;
+        if (c.cmd === 'scrivi' && !testo.trim()) throw new Error('scrivi: serve il TESTO del messaggio.');
+        velo(testo.trim() || 'Torna in chat con Claude.', sec, c.cmd === 'chat');
+        return { ok: true };
+      }
       if (n === '' || n === undefined) n = null;
       if (n != null && !/^\d+$/.test(String(n).trim())) { nome = String(n).trim(); n = null; }
       if (c.cmd === 'type' && n == null && nome == null && testo.indexOf('::') > 0) { nome = testo.slice(0, testo.indexOf('::')).trim(); testo = testo.slice(testo.indexOf('::') + 2).trim(); }
       if (n != null) {
         e = ELEM[+n];
         if (!e || !document.contains(e)) throw new Error('Elemento ' + n + ' non c\'e piu: rileggi la pagina o usa il nome.');
-      } else if (nome != null) e = c.cmd === 'click' ? perTesto(nome) : campo(nome);
+      } else if (nome != null) e = c.cmd === 'click' ? perTesto(nome) : c.cmd === 'indica' ? (function () { try { return campo(nome); } catch (x) { return perTesto(nome); } })() : campo(nome);
       else if (c.cmd === 'click' && testo) e = perTesto(testo);
       if (c.cmd === 'click') { if (!e) throw new Error('click: serve il numero, il nome o il testo.'); e.scrollIntoView({ block: 'center' }); tocca(e); }
       else if (c.cmd === 'type') {
@@ -191,6 +253,12 @@
         });
         if (box && area > innerWidth * innerHeight * 0.3) box.scrollBy(0, v * box.clientHeight * 0.8);
         else scrollBy(0, v * innerHeight * 0.8);
+      }
+      else if (c.cmd === 'indica') {
+        if (!e) throw new Error('indica: serve il numero o il nome del campo/pulsante (N).');
+        (s2(e) || e).scrollIntoView({ block: 'center' });
+        laser(e, testo.trim());
+        return { ok: true };
       }
       else if (c.cmd === 'goto') location.href = testo;
       else if (c.cmd === 'back') history.back();
