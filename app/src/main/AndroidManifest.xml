@@ -2,9 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
   <uses-permission android:name="android.permission.INTERNET" />
-  <!-- Aggiorna DZ App: installa la versione nuova dentro l'app -->
+  <!-- Aggiorna APPINSTALL-X: installa la versione nuova dentro l'app -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-  <!-- AUTOBROWSER-X modalita chiuso: servizio in primo piano mentre il browser e condiviso con Claude -->
+  <!-- MAGICBROWSER-X modalita chiuso: servizio in primo piano mentre il browser e condiviso con Claude -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -49,7 +49,7 @@
       </intent-filter>
     </activity>
 
-    <!-- AUTOBROWSER-X: browser condiviso con Claude, aperto dalla pagina dell'app (dz-browser:) -->
+    <!-- MAGICBROWSER-X: browser condiviso con Claude, aperto dalla pagina dell'app (dz-browser:) -->
     <activity
       android:name=".BrowserActivity"
       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"

@@ -1,4 +1,4 @@
-// AUTOBROWSER-X - pagina.js (0.7, 07/12/2026, richiesta utente: velo trasparente per guidare Daniel): scrivi (riquadro con messaggio,
+// MAGICBROWSER-X - pagina.js (0.7, 07/12/2026, richiesta utente: velo trasparente per guidare Daniel): scrivi (riquadro con messaggio,
 //   N = secondi, vuoto = finche OK), indica (laser rosso sul campo/pulsante N, TESTO = nota), chat (riquadro con tasto per tornare in chat con Claude).
 //   Gli elementi del velo (data-abx) non entrano nella lettura della pagina e non si cliccano per nome.
 // 0.6, 06/12/2026: click come un tocco vero (pointerdown/mousedown/pointerup/mouseup/click), cosi si aprono
@@ -6,7 +6,7 @@
 // 0.5, 06/12/2026, dalla prova ordine: caselle con stato acceso/spento (sel) e type "si"/"no" sulle caselle;
 //   nome del campo anche dall'etichetta vicina (sopra o a sinistra) quando non e collegata al campo.
 // 0.4, 06/12/2026: campi e pulsanti per nome, attesa automatica (ABX.pronta), attendi testo, tendine, key senza campo.
-//   0.3: testi visibili tra gli elementi; scroll dei riquadri interni. 0.2: div/li cliccabili, click per testo). Si inietta nella WebView di Dx-Zapp (evaluateJavascript).
+//   0.3: testi visibili tra gli elementi; scroll dei riquadri interni. 0.2: div/li cliccabili, click per testo). Si inietta nella WebView di APPINSTALL-X (evaluateJavascript).
 // ABX.leggi()  -> {url, titolo, elementi:[{n, tag, tipo, testo, valore, x, y, w, h, sel (solo caselle: true se spuntata)}], pw:true se il focus e su una password}
 // ABX.esegui(c) -> esegue un comando {cmd:'click'|'type'|'key'|'scroll'|'goto'|'back'|'scrivi'|'indica'|'chat', n, testo, dir} e risponde {ok, msg}
 //   n = numero dell'elemento (dall'ultima lettura) OPPURE il nome del campo/pulsante (es. "Telefono"): il nome vale anche dopo che la pagina cambia.
@@ -20,7 +20,7 @@
   try { new MutationObserver(function () { ULTIMA = Date.now(); }).observe(document.documentElement, { subtree: true, childList: true, characterData: true }); } catch (er) { }
   function norm(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim().toLowerCase(); }
   function visibile(e) {
-    if (e.closest && e.closest('[data-abx]')) return false; // velo di AUTOBROWSER: non fa parte della pagina
+    if (e.closest && e.closest('[data-abx]')) return false; // velo di MAGICBROWSER: non fa parte della pagina
     var r = e.getBoundingClientRect(), s = getComputedStyle(e);
     return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && r.bottom > -200 && r.top < innerHeight + 2000;
   }
@@ -167,7 +167,7 @@
       '#abx-laser span{position:absolute;left:0;top:100%;margin-top:6px;background:#ff1744;color:#fff;font:bold 14px sans-serif;padding:4px 8px;border-radius:8px;white-space:nowrap}';
     (document.head || document.documentElement).appendChild(st);
   }
-  // Scala della pagina (tasti − e + di Dx-Zapp = CSS zoom su html): il velo resta a grandezza normale e il laser al posto giusto.
+  // Scala della pagina (tasti − e + di APPINSTALL-X = CSS zoom su html): il velo resta a grandezza normale e il laser al posto giusto.
   function zz() { var z = parseFloat(getComputedStyle(document.documentElement).zoom); return z > 0 ? z : 1; }
   function togliVelo() { if (VELO && VELO.parentNode) VELO.parentNode.removeChild(VELO); VELO = null; }
   // Riquadro con il messaggio di Claude. sec > 0: sparisce da solo; altrimenti resta finche Daniel tocca OK. chat: tasto per tornare in chat.
@@ -180,7 +180,7 @@
     var tb = document.createElement('div'); tb.className = 'tb';
     if (chat) {
       var c = document.createElement('button'); c.className = 'sc'; c.textContent = 'APRI LA CHAT CON CLAUDE';
-      // Telefono: Dx-Zapp intercetta abx://chat e apre l'app di Claude. PC: claude.ai in una scheda nuova.
+      // Telefono: APPINSTALL-X intercetta abx://chat e apre l'app di Claude. PC: claude.ai in una scheda nuova.
       c.onclick = function () { togliVelo(); if (/Android/i.test(navigator.userAgent)) location.href = 'abx://chat'; else window.open('https://claude.ai/new', '_blank'); };
       tb.appendChild(c);
     }

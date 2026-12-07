@@ -72,7 +72,7 @@ import java.util.regex.Pattern;
  * L'INSTALLER manda il link dell'app installata (messaggi dz-app / dz-apri):
  * l'APK lo salva e dagli avvii successivi apre direttamente l'app.
  * Ingranaggio in basso a sinistra = menu.
- * DZ App (BuildConfig.UNICO): un APK per tutte le app. Elenco delle app installate, chiave dal link della mail
+ * APPINSTALL-X (BuildConfig.UNICO): un APK per tutte le app. Elenco delle app installate, chiave dal link della mail
  * (dzapp://chiave?k=...) o scritta a mano; l'INSTALLER riceve la chiave e il link del servizio LICENZE.
  */
 public class MainActivity extends Activity {
@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
   boolean daLogin = false;
   boolean verificaLogin = false;
   long ultimaRicarica = 0;
-  // DZ App (APK unico): elenco delle app con le chiavi, app aperta, chiave in installazione, ultimo link aperto.
+  // APPINSTALL-X (APK unico): elenco delle app con le chiavi, app aperta, chiave in installazione, ultimo link aperto.
   View casa;
   LinearLayout elenco;
   String corrente = "";
@@ -686,7 +686,7 @@ public class MainActivity extends Activity {
       }
       return;
     }
-    // AUTOBROWSER-X: la pagina dell'app apre il browser con link del ponte e PIN (dz-browser:PIN|https://script.google.com/.../exec).
+    // MAGICBROWSER-X: la pagina dell'app apre il browser con link del ponte e PIN (dz-browser:PIN|https://script.google.com/.../exec).
     if (m.startsWith("dz-browser:")) {
       int p = m.indexOf('|');
       String pin = p > 11 ? m.substring(11, p).trim() : "", link = p > 0 ? m.substring(p + 1).trim() : "";
@@ -1192,7 +1192,7 @@ public class MainActivity extends Activity {
     indietro();
   }
 
-  // ---------- DZ App (APK unico) ----------
+  // ---------- APPINSTALL-X (APK unico) ----------
 
   @Override
   protected void onNewIntent(Intent i) {
@@ -1583,7 +1583,7 @@ public class MainActivity extends Activity {
     aggiornaCasa();
   }
 
-  /** Messaggi dell'INSTALLER e delle app per DZ App. I messaggi per l'APK "NOME install" sono ignorati. */
+  /** Messaggi dell'INSTALLER e delle app per APPINSTALL-X. I messaggi per l'APK "NOME install" sono ignorati. */
   boolean messaggioUnico(String m, WebView w) {
     if (m.startsWith("dz-app2:")) {
       registraApp(m.substring(8));

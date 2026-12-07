@@ -1,5 +1,5 @@
-// AUTOBROWSER-X dentro Dx-Zapp - idea e sviluppo by Daniel Zavan
-// Si apre dalla pagina dell'app AUTOBROWSER-X (messaggio dz-browser:PIN|LINK_EXEC): link del ponte e PIN arrivano da li, niente impostazioni a mano.
+// MAGICBROWSER-X dentro APPINSTALL-X - idea e sviluppo by Daniel Zavan
+// Si apre dalla pagina dell'app MAGICBROWSER-X (messaggio dz-browser:PIN|LINK_EXEC): link del ponte e PIN arrivano da li, niente impostazioni a mano.
 // Browser dove Daniel e Claude navigano insieme. Con CONDIVIDI acceso: a ogni pagina (e ogni 3 s se cambia) manda al ponte GAS
 // lo stato letto da pagina.js (ABX.leggi) + foto della pagina (niente foto se il focus e su una password); ogni 2 s chiede i comandi
 // che Claude ha scritto nel foglio e li esegue in ordine (ABX.esegui; goto, back, wait, shot in Java), poi manda l'esito e lo stato nuovo.
@@ -11,13 +11,13 @@
 // Due linee di rete: comandi/esiti e stato/foto, cosi la foto non ferma i comandi. Comandi presi e non eseguiti (condivisione spenta,
 // browser chiuso) si chiudono con esito "annullato" invece di restare IN CORSO. Nuovo comando attendi: TESTO = testo da aspettare, N = secondi (max 60).
 // 06/12/2026 (richiesta utente: funzionare anche con il browser in secondo piano): modalita chiuso. Con CONDIVIDI acceso parte AbxServizio
-// (servizio in primo piano con notifica STOP/APRI): Android non congela Dx-Zapp e la pagina resta "importante" anche se non si vede.
+// (servizio in primo piano con notifica STOP/APRI): Android non congela APPINSTALL-X e la pagina resta "importante" anche se non si vede.
 // Stesso motore aperto o chiuso, si passa da uno all'altro da soli. La foto da chiuso puo mancare (lo stato parte lo stesso).
 // 07/12/2026 (richiesta utente: velo trasparente per guidare Daniel): comandi scrivi, indica, chat in pagina.js 0.7; qui ruota
 // (TESTO orizzontale | verticale | auto) e abx://chat (tasto del velo) che apre l'app di Claude (o claude.ai se l'app non c'e).
 // 07/12/2026 (richiesta utente: "vedo sempre solo una piccola parte delle pagine"): tasti − e + nella barra in alto = scala della pagina
 // (CSS zoom 30-200%, ricordata e rimessa a ogni pagina); comando zoom (TESTO = percentuale, + o -).
-// 04/12/2026 (richiesta utente): prima versione, portata dall'APK di prova autobrowser-x dentro Dx-Zapp (regola: parte Android sempre in Dx-Zapp).
+// 04/12/2026 (richiesta utente): prima versione, portata dall'APK di prova autobrowser-x dentro APPINSTALL-X (regola: parte Android sempre in APPINSTALL-X).
 package com.dz.install;
 
 import android.annotation.SuppressLint;
@@ -276,7 +276,7 @@ public class BrowserActivity extends Activity {
 
   // ---------- condivisione ----------
   void condividi(boolean on) {
-    if (on && (ponte().isEmpty() || pin().isEmpty())) { avviso("Apri il browser dalla pagina dell'app AUTOBROWSER-X."); on = false; }
+    if (on && (ponte().isEmpty() || pin().isEmpty())) { avviso("Apri il browser dalla pagina dell'app MAGICBROWSER-X."); on = false; }
     condividi = on;
     bCondividi.setText(on ? "CONDIVISO CON CLAUDE (tocca per spegnere)" : "CONDIVIDI CON CLAUDE");
     bCondividi.setBackgroundColor(on ? 0xFF2E7D32 : GRIGIO);
@@ -609,7 +609,7 @@ public class BrowserActivity extends Activity {
         c.disconnect();
         String t = o.toString("UTF-8");
         try { r = new JSONObject(t); }
-        catch (Exception e) { r = new JSONObject().put("ok", false).put("msg", t.contains("<html") || t.contains("<!DOCTYPE") ? "il motore chiede l'accesso Google (HTTP " + code + "): apri l'app in Dx-Zapp e rientra con Google" : "risposta non valida (HTTP " + code + ")"); }
+        catch (Exception e) { r = new JSONObject().put("ok", false).put("msg", t.contains("<html") || t.contains("<!DOCTYPE") ? "il motore chiede l'accesso Google (HTTP " + code + "): apri l'app in APPINSTALL-X e rientra con Google" : "risposta non valida (HTTP " + code + ")"); }
       } catch (Exception e) {
         try { r = new JSONObject().put("ok", false).put("msg", String.valueOf(e.getMessage())); } catch (Exception x) { }
       }
@@ -617,7 +617,7 @@ public class BrowserActivity extends Activity {
       h.post(() -> {
         if (rr != null && !rr.optBoolean("ok") && "PIN non valido".equals(rr.optString("msg")) && condividi) {
           condividi(false);
-          avviso("PIN non valido: riapri il browser dalla pagina dell'app AUTOBROWSER-X.");
+          avviso("PIN non valido: riapri il browser dalla pagina dell'app MAGICBROWSER-X.");
         }
         if (rr != null && !rr.optBoolean("ok") && condividi) { erroreVisibile(cmd + ": " + rr.optString("msg")); segnale(cmd + ": " + rr.optString("msg"), false); }
         if (fatto != null) fatto.fatto(rr);
@@ -625,7 +625,7 @@ public class BrowserActivity extends Activity {
     });
   }
 
-  // Le app installate dall'INSTALLER sono "Solo io" (accesso Google): le chiamate al motore portano i cookie Google della WebView di Dx-Zapp.
+  // Le app installate dall'INSTALLER sono "Solo io" (accesso Google): le chiamate al motore portano i cookie Google della WebView di APPINSTALL-X.
   static void biscotti(HttpURLConnection c, String u) {
     try { String k = CookieManager.getInstance().getCookie(u); if (k != null && !k.isEmpty()) c.setRequestProperty("Cookie", k); } catch (Exception e) { }
   }
@@ -644,7 +644,7 @@ public class BrowserActivity extends Activity {
     long ora = SystemClock.uptimeMillis();
     if (ora - ultimoErrore < 20000) return;
     ultimoErrore = ora;
-    avviso("AUTOBROWSER-X: " + t);
+    avviso("MAGICBROWSER-X: " + t);
   }
 
   // Scala della pagina (tasti − e +): passi fissi, CSS zoom sull'intera pagina, cosi a meno di 100% si vede piu pagina (anche i siti
