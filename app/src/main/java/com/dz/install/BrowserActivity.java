@@ -88,6 +88,9 @@ public class BrowserActivity extends Activity {
   String pagina = "";
   boolean condividi = false, eseguo = false, chiedo = false, statoDaMandare = false, carica = false;
   JSONObject corrente = null;
+  // Velocita (07/12/2026, richiesta utente): pausa [min, max] in secondi tra un comando e l'altro, scelta nella pagina dell'app
+  // (🐇 0, 🐢 1-2,5, 🐌 3-5); arriva con i comandi. Ponte vecchio senza "pausa" = nessuna pausa, come prima.
+  double pausaMin = 0, pausaMax = 0;
   final StringBuilder riepilogo = new StringBuilder();
   long ultimoControllo = 0, ultimiComandi = 0, ultimoComando = 0;
   String ultimaImpronta = "";
@@ -347,6 +350,8 @@ public class BrowserActivity extends Activity {
         chiedo = false;
         if (!condividi || r == null || !r.optBoolean("ok")) return;
         JSONArray a = r.optJSONArray("comandi");
+        JSONArray p = r.optJSONArray("pausa");
+        if (p != null && p.length() == 2) { pausaMin = Math.max(0, p.optDouble(0, 0)); pausaMax = Math.max(pausaMin, p.optDouble(1, 0)); }
         if (a == null || a.length() == 0) return;
         for (int i = 0; i < a.length(); i++) coda.add(a.optJSONObject(i));
         ultimoComando = SystemClock.uptimeMillis();
@@ -519,8 +524,14 @@ public class BrowserActivity extends Activity {
     }
     String cmd = c.optString("cmd");
     if ("wait".equals(cmd) || "attendi".equals(cmd) || "waitfor".equals(cmd) || "shot".equals(cmd) || "ruota".equals(cmd)
-        || "scrivi".equals(cmd) || "indica".equals(cmd) || "chat".equals(cmd) || "zoom".equals(cmd)) { h.post(this::prossimo); return; }
-    pronta(SystemClock.uptimeMillis(), this::prossimo);
+        || "scrivi".equals(cmd) || "indica".equals(cmd) || "chat".equals(cmd) || "zoom".equals(cmd)) { h.post(this::avanti); return; }
+    pronta(SystemClock.uptimeMillis(), this::avanti);
+  }
+
+  // Comando dopo, con la pausa della velocita scelta (niente pausa dopo l'ultimo comando del blocco).
+  void avanti() {
+    long ms = coda.isEmpty() || pausaMax <= 0 ? 0 : Math.round(1000 * (pausaMin + Math.random() * (pausaMax - pausaMin)));
+    if (ms <= 0) prossimo(); else h.postDelayed(this::prossimo, ms);
   }
 
   // Attesa automatica: pagina caricata e senza modifiche da 0,5 s. Al massimo 6 s (15 s se sta caricando una pagina nuova): poi si va avanti lo stesso.
