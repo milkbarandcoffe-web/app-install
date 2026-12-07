@@ -33,7 +33,7 @@ android {
     buildConfigField("String", "INSTALLER", javaStr(appUrl))
     buildConfigField("boolean", "UNICO", appUnico.toString())
     buildConfigField("String", "SERVIZIO", javaStr(appServizio))
-    // DZ App apre i link dzapp://chiave?k=...; gli APK per una sola app hanno uno schema loro, mai usato.
+    // APPINSTALL-X apre i link dzapp://chiave?k=...; gli APK per una sola app hanno uno schema loro, mai usato.
     manifestPlaceholders["dzScheme"] = if (appUnico) "dzapp" else "dzapp-" + appId.lowercase().replace(Regex("[^a-z0-9]"), "-")
     buildConfigField("int", "COLORE", coloreInt)
   }

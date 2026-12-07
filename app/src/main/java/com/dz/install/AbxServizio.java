@@ -1,6 +1,6 @@
-// AUTOBROWSER-X dentro Dx-Zapp - idea e sviluppo by Daniel Zavan
+// MAGICBROWSER-X dentro APPINSTALL-X - idea e sviluppo by Daniel Zavan
 // 06/12/2026 (richiesta utente: "deve funzionare anche quando sono in chat"): modalita chiuso.
-// Servizio in primo piano acceso finche CONDIVIDI e attivo: tiene vivo Dx-Zapp (Android non lo congela in secondo piano)
+// Servizio in primo piano acceso finche CONDIVIDI e attivo: tiene vivo APPINSTALL-X (Android non lo congela in secondo piano)
 // cosi il browser continua a eseguire i comandi di Claude anche se Daniel e in un'altra app. Notifica fissa con STOP e APRI.
 // Il browser vero resta in BrowserActivity: se Daniel lo chiude (✕ o lo toglie dalle app recenti) il servizio si spegne.
 package com.dz.install;
@@ -57,14 +57,14 @@ public class AbxServizio extends Service {
   Notification notifica() {
     NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
     if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CANALE) == null)
-      nm.createNotificationChannel(new NotificationChannel(CANALE, "AUTOBROWSER-X", NotificationManager.IMPORTANCE_LOW));
+      nm.createNotificationChannel(new NotificationChannel(CANALE, "MAGICBROWSER-X", NotificationManager.IMPORTANCE_LOW));
     int f = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
     PendingIntent apri = PendingIntent.getActivity(this, 1,
       new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP), f);
     PendingIntent ferma = PendingIntent.getService(this, 2, new Intent(this, AbxServizio.class).setAction(STOP), f);
     Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CANALE) : new Notification.Builder(this);
     b.setSmallIcon(android.R.drawable.ic_menu_view)
-      .setContentTitle("AUTOBROWSER-X condiviso con Claude")
+      .setContentTitle("MAGICBROWSER-X condiviso con Claude")
       .setContentText("Funziona anche in secondo piano. Tocca per aprire il browser.")
       .setOngoing(true)
       .setContentIntent(apri)

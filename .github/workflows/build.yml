@@ -60,7 +60,7 @@ jobs:
           echo "$NOME" | grep -qE "^[A-Za-z0-9 ._'!àèéìòùÀÈÉÌÒÙ-]{1,30}$" || { echo "Nome non valido: $NOME"; exit 1; }
           echo "$COLORE" | grep -qE '^#[0-9A-Fa-f]{6}$' || { echo "Colore non valido: $COLORE"; exit 1; }
           if [ "$UNICO" = "true" ]; then
-            # DZ App: un APK per tutte le app, con chiave. Niente pacchetto fisso; serve il link del servizio LICENZE.
+            # APPINSTALL-X: un APK per tutte le app, con chiave. Niente pacchetto fisso; serve il link del servizio LICENZE.
             echo "$SERV" | grep -qE '^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$' || { echo "Servizio non valido: $SERV"; exit 1; }
             TITOLO="$NOME"
           else
