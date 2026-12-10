@@ -1,4 +1,6 @@
-// MAGICBROWSER-X - pagina.js (0.8.1, 10/12/2026, richiesta utente: sapere quanto dura la sessione del back office):
+// MAGICBROWSER-X - pagina.js (0.8.2, 10/12/2026): nelle intestazioni un token senza date esce "(nascosto, senza data, N caratteri)";
+//   la risposta di rete comincia con "[pagina 0.8.2]" per sapere che versione gira sul telefono.
+// 0.8.1 ( 10/12/2026, richiesta utente: sapere quanto dura la sessione del back office):
 //   un token JWT nascosto esce come "(nascosto, creato GG/MM/AAAA hh:mm, scade GG/MM/AAAA hh:mm)": solo le date, mai il token.
 // 0.8, 10/12/2026, richiesta utente: vedere le richieste che la pagina manda al server, per rifarle da un trigger Google):
 //   comando rete = elenco delle ultime 30 richieste fetch/XHR (ora, metodo, indirizzo, invio, codice, inizio risposta) nell'ESITO;
@@ -25,7 +27,7 @@
   var RETE = [], SEGRETO = /pass|pwd|token|secret|segret|auth|cookie|session|sessione|bearer|jwt|apikey|api_key|chiave|otp|codice_verifica/i;
   function dataTok(sec) { var d = new Date(sec * 1000), z = function (n) { return ('0' + n).slice(-2); }; return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()); }
   // Valore segreto -> "(nascosto)"; se e un JWT con date, aggiunge solo creazione/scadenza (0.8.1).
-  function nascosto(v) {
+  function nascosto(v, lung) {
     try {
       var p = String(v).trim().replace(/^Bearer\s+/i, '').split('.');
       if (p.length === 3) {
@@ -36,7 +38,7 @@
         return t.length ? '(nascosto, ' + t.join(', ') + ')' : '(nascosto, JWT senza scadenza)';
       }
     } catch (er) { }
-    return '(nascosto)';
+    return lung ? '(nascosto, senza data, ' + String(v).trim().replace(/^Bearer\s+/i, '').length + ' caratteri' + (/^\s*Bearer\s/i.test(String(v)) ? ', Bearer' : '') + ')' : '(nascosto)';
   }
   function oscura(v, d) {
     d = d || 0;
@@ -67,7 +69,7 @@
   function oscuraUrl(u) {
     try { var x = new URL(u, location.href); x.searchParams.forEach(function (v, k) { if (SEGRETO.test(k)) x.searchParams.set(k, '(nascosto)'); }); return x.href; } catch (er) { return String(u); }
   }
-  function intestazioni(h) { var o = {}; Object.keys(h || {}).forEach(function (k) { o[k] = SEGRETO.test(k) ? nascosto(h[k]) : String(h[k]).slice(0, 200); }); return o; }
+  function intestazioni(h) { var o = {}; Object.keys(h || {}).forEach(function (k) { o[k] = SEGRETO.test(k) ? nascosto(h[k], true) : String(h[k]).slice(0, 200); }); return o; }
   function segna(x) { RETE.push(x); if (RETE.length > 30) RETE.shift(); }
   function ora() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2); }
   try {
@@ -100,7 +102,7 @@
     if (window.XMLHttpRequest) {
       var XP = XMLHttpRequest.prototype, O0 = XP.open, S0 = XP.send, H0 = XP.setRequestHeader;
       XP.open = function (m, u) { try { this.__abx = { ora: ora(), tipo: 'xhr', metodo: String(m || 'GET').toUpperCase(), url: oscuraUrl(u), invio: '', intest: {} }; } catch (er) { } return O0.apply(this, arguments); };
-      XP.setRequestHeader = function (k, v) { try { if (this.__abx) this.__abx.intest[k] = SEGRETO.test(k) ? nascosto(v) : String(v).slice(0, 200); } catch (er) { } return H0.apply(this, arguments); };
+      XP.setRequestHeader = function (k, v) { try { if (this.__abx) this.__abx.intest[k] = SEGRETO.test(k) ? nascosto(v, true) : String(v).slice(0, 200); } catch (er) { } return H0.apply(this, arguments); };
       XP.send = function (b) {
         var q = this, x = q.__abx;
         try {
@@ -118,13 +120,13 @@
   // ESITO del comando rete: righe leggibili, al massimo ~20000 caratteri (le piu recenti restano).
   function rete(testo) {
     if (/^svuota/i.test(String(testo || '').trim())) { var n0 = RETE.length; RETE.length = 0; return 'svuotato (' + n0 + ' richieste)'; }
-    if (!RETE.length) return 'nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
+    if (!RETE.length) return '[pagina 0.8.2] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
     var righe = RETE.map(function (x, i) {
       return '#' + (i + 1) + ' ' + x.ora + ' ' + x.tipo + ' ' + x.metodo + ' ' + x.url + ' -> ' + (x.codice == null ? '(in corso)' : x.codice) +
         '\n  intestazioni: ' + JSON.stringify(x.intest) + '\n  invio: ' + (x.invio || '(vuoto)') + '\n  risposta: ' + (x.risposta == null ? '(non arrivata)' : x.risposta || '(vuota)');
     });
-    var out = righe.join('\n');
-    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '(piu vecchie tolte)\n' + righe.join('\n'); }
+    var out = '[pagina 0.8.2]\n' + righe.join('\n');
+    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.2] (piu vecchie tolte)\n' + righe.join('\n'); }
     return out.slice(0, 20000);
   }
   // Attesa automatica: ora dell'ultima modifica della pagina (nodi e testi; gli attributi no, cambiano di continuo con le animazioni).
