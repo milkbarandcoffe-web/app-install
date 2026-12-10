@@ -1,4 +1,6 @@
-// MAGICBROWSER-X - pagina.js (0.8, 10/12/2026, richiesta utente: vedere le richieste che la pagina manda al server, per rifarle da un trigger Google):
+// MAGICBROWSER-X - pagina.js (0.8.1, 10/12/2026, richiesta utente: sapere quanto dura la sessione del back office):
+//   un token JWT nascosto esce come "(nascosto, creato GG/MM/AAAA hh:mm, scade GG/MM/AAAA hh:mm)": solo le date, mai il token.
+// 0.8, 10/12/2026, richiesta utente: vedere le richieste che la pagina manda al server, per rifarle da un trigger Google):
 //   comando rete = elenco delle ultime 30 richieste fetch/XHR (ora, metodo, indirizzo, invio, codice, inizio risposta) nell'ESITO;
 //   rete "svuota" = cancella l'elenco. Password, token, cookie, Authorization e simili escono sempre come "(nascosto)".
 // MAGICBROWSER-X - pagina.js (0.7, 07/12/2026, richiesta utente: velo trasparente per guidare Daniel): scrivi (riquadro con messaggio,
@@ -21,12 +23,27 @@
   var ELEM = [], ULTIMA = Date.now();
   // ---------- rete (0.8): registro delle richieste fetch/XHR partite dopo l'apertura della pagina ----------
   var RETE = [], SEGRETO = /pass|pwd|token|secret|segret|auth|cookie|session|sessione|bearer|jwt|apikey|api_key|chiave|otp|codice_verifica/i;
+  function dataTok(sec) { var d = new Date(sec * 1000), z = function (n) { return ('0' + n).slice(-2); }; return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()); }
+  // Valore segreto -> "(nascosto)"; se e un JWT con date, aggiunge solo creazione/scadenza (0.8.1).
+  function nascosto(v) {
+    try {
+      var p = String(v).trim().replace(/^Bearer\s+/i, '').split('.');
+      if (p.length === 3) {
+        var b = p[1].replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) b += '=';
+        var j = JSON.parse(atob(b)), t = [];
+        if (typeof j.iat === 'number') t.push('creato ' + dataTok(j.iat));
+        if (typeof j.exp === 'number') t.push('scade ' + dataTok(j.exp));
+        return t.length ? '(nascosto, ' + t.join(', ') + ')' : '(nascosto, JWT senza scadenza)';
+      }
+    } catch (er) { }
+    return '(nascosto)';
+  }
   function oscura(v, d) {
     d = d || 0;
     if (v == null || d > 6) return v;
     if (Array.isArray(v)) return v.map(function (x) { return oscura(x, d + 1); });
-    if (typeof v === 'object') { var o = {}; Object.keys(v).forEach(function (k) { o[k] = SEGRETO.test(k) ? '(nascosto)' : oscura(v[k], d + 1); }); return o; }
-    if (typeof v === 'string' && /^(Bearer\s+)?[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}$/.test(v.trim())) return '(nascosto)'; // JWT
+    if (typeof v === 'object') { var o = {}; Object.keys(v).forEach(function (k) { o[k] = SEGRETO.test(k) ? nascosto(v[k]) : oscura(v[k], d + 1); }); return o; }
+    if (typeof v === 'string' && /^(Bearer\s+)?[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}$/.test(v.trim())) return nascosto(v); // JWT
     return v;
   }
   // Testo (JSON, form a=b&c=d o altro) -> testo oscurato e accorciato.
@@ -50,7 +67,7 @@
   function oscuraUrl(u) {
     try { var x = new URL(u, location.href); x.searchParams.forEach(function (v, k) { if (SEGRETO.test(k)) x.searchParams.set(k, '(nascosto)'); }); return x.href; } catch (er) { return String(u); }
   }
-  function intestazioni(h) { var o = {}; Object.keys(h || {}).forEach(function (k) { o[k] = SEGRETO.test(k) ? '(nascosto)' : String(h[k]).slice(0, 200); }); return o; }
+  function intestazioni(h) { var o = {}; Object.keys(h || {}).forEach(function (k) { o[k] = SEGRETO.test(k) ? nascosto(h[k]) : String(h[k]).slice(0, 200); }); return o; }
   function segna(x) { RETE.push(x); if (RETE.length > 30) RETE.shift(); }
   function ora() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2); }
   try {
@@ -83,7 +100,7 @@
     if (window.XMLHttpRequest) {
       var XP = XMLHttpRequest.prototype, O0 = XP.open, S0 = XP.send, H0 = XP.setRequestHeader;
       XP.open = function (m, u) { try { this.__abx = { ora: ora(), tipo: 'xhr', metodo: String(m || 'GET').toUpperCase(), url: oscuraUrl(u), invio: '', intest: {} }; } catch (er) { } return O0.apply(this, arguments); };
-      XP.setRequestHeader = function (k, v) { try { if (this.__abx) this.__abx.intest[k] = SEGRETO.test(k) ? '(nascosto)' : String(v).slice(0, 200); } catch (er) { } return H0.apply(this, arguments); };
+      XP.setRequestHeader = function (k, v) { try { if (this.__abx) this.__abx.intest[k] = SEGRETO.test(k) ? nascosto(v) : String(v).slice(0, 200); } catch (er) { } return H0.apply(this, arguments); };
       XP.send = function (b) {
         var q = this, x = q.__abx;
         try {
