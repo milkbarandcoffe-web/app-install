@@ -83,7 +83,7 @@ public class BrowserActivity extends Activity {
   SharedPreferences prefs;
   WebView web;
   EditText indirizzo;
-  Button bCondividi, bStop;
+  Button bCondividi, bStop, bDesktop;
   TextView sopra;
   String pagina = "";
   boolean condividi = false, eseguo = false, chiedo = false, statoDaMandare = false, carica = false;
@@ -146,6 +146,8 @@ public class BrowserActivity extends Activity {
     s.setSupportZoom(true); // due dita per allargare o rimpicciolire (Daniel 04/12: la pagina non si vedeva tutta)
     s.setBuiltInZoomControls(true);
     s.setDisplayZoomControls(false);
+    uaTelefono = s.getUserAgentString();
+    if (prefs.getBoolean("desktop", false)) s.setUserAgentString(uaDesktop());
     CookieManager.getInstance().setAcceptCookie(true);
     CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
     web.setWebChromeClient(new WebChromeClient());
@@ -166,6 +168,7 @@ public class BrowserActivity extends Activity {
         CookieManager.getInstance().flush();
         v.evaluateJavascript(pagina, null);
         v.evaluateJavascript(ZOOM, null);
+        if (prefs.getBoolean("desktop", false)) v.evaluateJavascript(VISTA_PC, null);
         scala(0, false);
         statoDaMandare = true;
       }
@@ -185,6 +188,10 @@ public class BrowserActivity extends Activity {
     bCondividi = tasto("", v -> condividi(!condividi));
     giu.addView(bCondividi, new LinearLayout.LayoutParams(0, dp(48), 1));
     bCondividi.setTextSize(12);
+    bDesktop = tasto("", v -> desktop(!prefs.getBoolean("desktop", false), true));
+    bDesktop.setTextSize(12);
+    giu.addView(bDesktop, new LinearLayout.LayoutParams(dp(64), dp(48)));
+    segnaDesktop();
     bStop = tasto("STOP", v -> stop());
     bStop.setBackgroundColor(ROSSO);
     giu.addView(bStop, new LinearLayout.LayoutParams(dp(96), dp(48)));
@@ -461,12 +468,26 @@ public class BrowserActivity extends Activity {
         return;
       case "zoom": {
         String t = testo.trim();
+        if (t.equalsIgnoreCase("desktop") || t.equalsIgnoreCase("pc") || t.equalsIgnoreCase("telefono")) {
+          boolean on = !t.equalsIgnoreCase("telefono");
+          desktop(on, false);
+          h.postDelayed(() -> fine(c, true, on ? "vista PC" : "vista telefono"), 1500);
+          return;
+        }
         if (t.equals("+") || t.equals("-")) scala(t.equals("+") ? 1 : -1, false);
         else {
           try { prefs.edit().putInt("scala", Math.max(30, Math.min(200, Integer.parseInt(t.replace("%", ""))))).apply(); scala(0, false); }
           catch (Exception e) { fine(c, false, "zoom: TESTO = percentuale (30-200), + o -"); return; }
         }
         h.postDelayed(() -> fine(c, true, prefs.getInt("scala", 100) + "%"), 300);
+        return;
+      }
+      case "desktop": {
+        String t = testo.trim().toLowerCase();
+        boolean on = t.isEmpty() || t.equals("si") || t.equals("sì") || t.equals("on") || t.equals("pc");
+        if (!on && !(t.equals("no") || t.equals("off") || t.startsWith("tel"))) { fine(c, false, "desktop: TESTO si o no"); return; }
+        desktop(on, false);
+        h.postDelayed(() -> fine(c, true, on ? "vista PC" : "vista telefono"), 1500);
         return;
       }
       case "ruota": {
@@ -667,6 +688,31 @@ public class BrowserActivity extends Activity {
     if (passo != 0) { i = Math.max(0, Math.min(SCALE.length - 1, i + passo)); z = SCALE[i]; prefs.edit().putInt("scala", z).apply(); }
     web.evaluateJavascript("(function(){var d=document.documentElement;if(d)d.style.zoom=" + (z == 100 ? "''" : "'" + z + "%'") + ";})()", null);
     if (avvisa) Toast.makeText(this, "Pagina al " + z + "%", Toast.LENGTH_SHORT).show();
+  }
+
+  // Vista PC (tasto PC in basso, comando desktop si/no, o zoom desktop/telefono): i siti ricevono il nome di Chrome per Windows
+  // e la pagina viene impaginata larga 1280 (come "Sito desktop" di Chrome). Resta salvata tra un'apertura e l'altra.
+  String uaTelefono;
+  static final String VISTA_PC = "(function(){var m=document.querySelector('meta[name=viewport]');"
+    + "if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}"
+    + "m.setAttribute('content','width=1280');})()";
+  String uaDesktop() {
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/[0-9.]+").matcher(uaTelefono == null ? "" : uaTelefono);
+    return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " + (m.find() ? m.group() : "Chrome/120.0.0.0") + " Safari/537.36";
+  }
+  void desktop(boolean on, boolean avvisa) {
+    prefs.edit().putBoolean("desktop", on).apply();
+    web.getSettings().setUserAgentString(on ? uaDesktop() : uaTelefono);
+    segnaDesktop();
+    carica = true;
+    web.reload();
+    if (avvisa) Toast.makeText(this, on ? "Vista PC" : "Vista telefono", Toast.LENGTH_SHORT).show();
+  }
+  void segnaDesktop() {
+    boolean on = prefs.getBoolean("desktop", false);
+    bDesktop.setText(on ? "PC ✓" : "PC");
+    bDesktop.setBackgroundColor(on ? AZZURRO : GRIGIO);
+    bDesktop.setTextColor(on ? Color.BLACK : Color.WHITE);
   }
 
   // Tasto APRI LA CHAT CON CLAUDE del velo: app di Claude se installata, altrimenti claude.ai.
