@@ -1,3 +1,6 @@
+// MAGICBROWSER-X - pagina.js (0.8, 10/12/2026, richiesta utente: vedere le richieste che la pagina manda al server, per rifarle da un trigger Google):
+//   comando rete = elenco delle ultime 30 richieste fetch/XHR (ora, metodo, indirizzo, invio, codice, inizio risposta) nell'ESITO;
+//   rete "svuota" = cancella l'elenco. Password, token, cookie, Authorization e simili escono sempre come "(nascosto)".
 // MAGICBROWSER-X - pagina.js (0.7, 07/12/2026, richiesta utente: velo trasparente per guidare Daniel): scrivi (riquadro con messaggio,
 //   N = secondi, vuoto = finche OK), indica (laser rosso sul campo/pulsante N, TESTO = nota), chat (riquadro con tasto per tornare in chat con Claude).
 //   Gli elementi del velo (data-abx) non entrano nella lettura della pagina e non si cliccano per nome.
@@ -8,7 +11,7 @@
 // 0.4, 06/12/2026: campi e pulsanti per nome, attesa automatica (ABX.pronta), attendi testo, tendine, key senza campo.
 //   0.3: testi visibili tra gli elementi; scroll dei riquadri interni. 0.2: div/li cliccabili, click per testo). Si inietta nella WebView di APPINSTALL-X (evaluateJavascript).
 // ABX.leggi()  -> {url, titolo, elementi:[{n, tag, tipo, testo, valore, x, y, w, h, sel (solo caselle: true se spuntata)}], pw:true se il focus e su una password}
-// ABX.esegui(c) -> esegue un comando {cmd:'click'|'type'|'key'|'scroll'|'goto'|'back'|'scrivi'|'indica'|'chat', n, testo, dir} e risponde {ok, msg}
+// ABX.esegui(c) -> esegue un comando {cmd:'click'|'type'|'key'|'scroll'|'goto'|'back'|'scrivi'|'indica'|'chat'|'rete', n, testo, dir} e risponde {ok, msg}
 //   n = numero dell'elemento (dall'ultima lettura) OPPURE il nome del campo/pulsante (es. "Telefono"): il nome vale anche dopo che la pagina cambia.
 //   type senza n: testo "Nome campo :: valore". Su una tendina (select) sceglie la voce che contiene il testo.
 // ABX.pronta() -> {ms: millisecondi dall'ultima modifica della pagina, rs: document.readyState}   ABX.trova(t) -> true se il testo e visibile
@@ -16,6 +19,97 @@
 (function () {
   if (window.ABX) return;
   var ELEM = [], ULTIMA = Date.now();
+  // ---------- rete (0.8): registro delle richieste fetch/XHR partite dopo l'apertura della pagina ----------
+  var RETE = [], SEGRETO = /pass|pwd|token|secret|segret|auth|cookie|session|sessione|bearer|jwt|apikey|api_key|chiave|otp|codice_verifica/i;
+  function oscura(v, d) {
+    d = d || 0;
+    if (v == null || d > 6) return v;
+    if (Array.isArray(v)) return v.map(function (x) { return oscura(x, d + 1); });
+    if (typeof v === 'object') { var o = {}; Object.keys(v).forEach(function (k) { o[k] = SEGRETO.test(k) ? '(nascosto)' : oscura(v[k], d + 1); }); return o; }
+    if (typeof v === 'string' && /^(Bearer\s+)?[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}$/.test(v.trim())) return '(nascosto)'; // JWT
+    return v;
+  }
+  // Testo (JSON, form a=b&c=d o altro) -> testo oscurato e accorciato.
+  function oscuraTesto(t, max) {
+    if (t == null) return '';
+    if (typeof t !== 'string') {
+      try {
+        if (typeof FormData !== 'undefined' && t instanceof FormData) { var f = {}; t.forEach(function (v, k) { f[k] = typeof v === 'string' ? v : '(file)'; }); return oscuraTesto(JSON.stringify(f), max); }
+        if (typeof URLSearchParams !== 'undefined' && t instanceof URLSearchParams) t = t.toString();
+        else return '(' + (t.constructor && t.constructor.name || typeof t) + ')';
+      } catch (er) { return '(non leggibile)'; }
+    }
+    var r;
+    try { r = JSON.stringify(oscura(JSON.parse(t))); }
+    catch (er) {
+      if (/^[^=&\s{}<]+=[^&]*(&[^=&\s]+=[^&]*)*$/.test(t)) r = t.split('&').map(function (c) { var k = c.split('=')[0]; return SEGRETO.test(decodeURIComponent(k)) ? k + '=(nascosto)' : c; }).join('&');
+      else r = t.replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, '$1(nascosto)');
+    }
+    return r.length > max ? r.slice(0, max) + '…' : r;
+  }
+  function oscuraUrl(u) {
+    try { var x = new URL(u, location.href); x.searchParams.forEach(function (v, k) { if (SEGRETO.test(k)) x.searchParams.set(k, '(nascosto)'); }); return x.href; } catch (er) { return String(u); }
+  }
+  function intestazioni(h) { var o = {}; Object.keys(h || {}).forEach(function (k) { o[k] = SEGRETO.test(k) ? '(nascosto)' : String(h[k]).slice(0, 200); }); return o; }
+  function segna(x) { RETE.push(x); if (RETE.length > 30) RETE.shift(); }
+  function ora() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2); }
+  try {
+    if (window.fetch) {
+      var F0 = window.fetch;
+      window.fetch = function (inp, init) {
+        var x = { ora: ora(), tipo: 'fetch', metodo: 'GET', url: '', invio: '', intest: {} };
+        try {
+          var req = typeof Request !== 'undefined' && inp instanceof Request ? inp : null;
+          x.url = oscuraUrl(req ? req.url : String(inp));
+          x.metodo = String((init && init.method) || (req && req.method) || 'GET').toUpperCase();
+          var h = {}, hh = (init && init.headers) || (req && req.headers);
+          if (hh && typeof hh.forEach === 'function' && !Array.isArray(hh)) hh.forEach(function (v, k) { h[k] = v; });
+          else if (Array.isArray(hh)) hh.forEach(function (p) { h[p[0]] = p[1]; });
+          else if (hh) Object.keys(hh).forEach(function (k) { h[k] = hh[k]; });
+          x.intest = intestazioni(h);
+          x.invio = oscuraTesto(init && init.body, 3000);
+          segna(x);
+        } catch (er) { }
+        var p = F0.apply(this, arguments);
+        try {
+          p.then(function (r) {
+            x.codice = r.status;
+            try { r.clone().text().then(function (t) { x.risposta = oscuraTesto(t, 600); }, function () { }); } catch (er) { }
+          }, function (e) { x.codice = 'errore'; });
+        } catch (er) { }
+        return p;
+      };
+    }
+    if (window.XMLHttpRequest) {
+      var XP = XMLHttpRequest.prototype, O0 = XP.open, S0 = XP.send, H0 = XP.setRequestHeader;
+      XP.open = function (m, u) { try { this.__abx = { ora: ora(), tipo: 'xhr', metodo: String(m || 'GET').toUpperCase(), url: oscuraUrl(u), invio: '', intest: {} }; } catch (er) { } return O0.apply(this, arguments); };
+      XP.setRequestHeader = function (k, v) { try { if (this.__abx) this.__abx.intest[k] = SEGRETO.test(k) ? '(nascosto)' : String(v).slice(0, 200); } catch (er) { } return H0.apply(this, arguments); };
+      XP.send = function (b) {
+        var q = this, x = q.__abx;
+        try {
+          if (x) {
+            x.invio = oscuraTesto(b, 3000); segna(x);
+            q.addEventListener('loadend', function () {
+              try { x.codice = q.status; var t = (q.responseType === '' || q.responseType === 'text') ? q.responseText : '(' + q.responseType + ')'; x.risposta = oscuraTesto(t, 600); } catch (er) { }
+            });
+          }
+        } catch (er) { }
+        return S0.apply(this, arguments);
+      };
+    }
+  } catch (er) { }
+  // ESITO del comando rete: righe leggibili, al massimo ~20000 caratteri (le piu recenti restano).
+  function rete(testo) {
+    if (/^svuota/i.test(String(testo || '').trim())) { var n0 = RETE.length; RETE.length = 0; return 'svuotato (' + n0 + ' richieste)'; }
+    if (!RETE.length) return 'nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
+    var righe = RETE.map(function (x, i) {
+      return '#' + (i + 1) + ' ' + x.ora + ' ' + x.tipo + ' ' + x.metodo + ' ' + x.url + ' -> ' + (x.codice == null ? '(in corso)' : x.codice) +
+        '\n  intestazioni: ' + JSON.stringify(x.intest) + '\n  invio: ' + (x.invio || '(vuoto)') + '\n  risposta: ' + (x.risposta == null ? '(non arrivata)' : x.risposta || '(vuota)');
+    });
+    var out = righe.join('\n');
+    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '(piu vecchie tolte)\n' + righe.join('\n'); }
+    return out.slice(0, 20000);
+  }
   // Attesa automatica: ora dell'ultima modifica della pagina (nodi e testi; gli attributi no, cambiano di continuo con le animazioni).
   try { new MutationObserver(function () { ULTIMA = Date.now(); }).observe(document.documentElement, { subtree: true, childList: true, characterData: true }); } catch (er) { }
   function norm(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim().toLowerCase(); }
@@ -213,6 +307,7 @@
     try {
       c = c || {};
       var n = c.n, nome = null, testo = c.testo == null ? '' : String(c.testo), e = null;
+      if (c.cmd === 'rete') return { ok: true, msg: rete(testo) };
       if (c.cmd === 'scrivi' || c.cmd === 'chat') {
         var sec = Number(n) > 0 ? Math.min(600, Number(n)) : 0;
         if (c.cmd === 'scrivi' && !testo.trim()) throw new Error('scrivi: serve il TESTO del messaggio.');
