@@ -690,8 +690,11 @@ public class MainActivity extends Activity {
     if (m.startsWith("dz-browser:")) {
       int p = m.indexOf('|');
       String pin = p > 11 ? m.substring(11, p).trim() : "", link = p > 0 ? m.substring(p + 1).trim() : "";
+      // ROBOT-X (11/12/2026): dz-browser:PIN|link|robot = telefono dedicato agli ordini (modalita robot del browser).
+      boolean robot = link.endsWith("|robot");
+      if (robot) link = link.substring(0, link.length() - 6).trim();
       if (!pin.matches("[A-Za-z0-9]{4,32}") || !LINK_APP.matcher(link).matches()) { toast("Browser: link o PIN non validi"); return; }
-      Intent b = new Intent(this, BrowserActivity.class).putExtra("ponte", link).putExtra("pin", pin)
+      Intent b = new Intent(this, BrowserActivity.class).putExtra("ponte", link).putExtra("pin", pin).putExtra("robot", robot)
           .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
       startActivity(b);
       return;

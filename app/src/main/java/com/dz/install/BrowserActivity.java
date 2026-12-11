@@ -17,11 +17,19 @@
 // (TESTO orizzontale | verticale | auto) e abx://chat (tasto del velo) che apre l'app di Claude (o claude.ai se l'app non c'e).
 // 07/12/2026 (richiesta utente: "vedo sempre solo una piccola parte delle pagine"): tasti − e + nella barra in alto = scala della pagina
 // (CSS zoom 30-200%, ricordata e rimessa a ogni pagina); comando zoom (TESTO = percentuale, + o -).
+// 11/12/2026 (richiesta utente: telefono vecchio dedicato agli ordini, sempre in carica a schermo spento): modalita ROBOT, accesa dalla
+// pagina dell'app ROBOT-X (dz-browser:PIN|link|robot). CONDIVIDI si accende da solo, tasto ⚙ con la configurazione del telefono
+// (batteria senza limiti, permesso di riaprirsi dopo un riavvio, notifiche, AnyDesk per vederlo da lontano), stato al ponte ogni 5 minuti
+// anche se la pagina non cambia (battito: STATO!A2 = ultimo segno di vita), riapertura da sola dopo riavvio o aggiornamento (AvvioRobot).
 // 04/12/2026 (richiesta utente): prima versione, portata dall'APK di prova autobrowser-x dentro APPINSTALL-X (regola: parte Android sempre in APPINSTALL-X).
 package com.dz.install;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.net.Uri;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
@@ -92,7 +100,9 @@ public class BrowserActivity extends Activity {
   // (🐇 0, 🐢 1-2,5, 🐌 3-5); arriva con i comandi. Ponte vecchio senza "pausa" = nessuna pausa, come prima.
   double pausaMin = 0, pausaMax = 0;
   final StringBuilder riepilogo = new StringBuilder();
-  long ultimoControllo = 0, ultimiComandi = 0, ultimoComando = 0;
+  long ultimoControllo = 0, ultimiComandi = 0, ultimoComando = 0, ultimoBattito = 0;
+  static final long BATTITO_MS = 5 * 60 * 1000L;
+  static final String ANYDESK = "com.anydesk.anydeskandroid";
   String ultimaImpronta = "";
 
   // ---------- interfaccia ----------
@@ -104,7 +114,8 @@ public class BrowserActivity extends Activity {
     pagina = leggiAsset("abx-pagina.js");
     attiva = this;
     Intent in = getIntent();
-    if (in != null && in.getStringExtra("ponte") != null) prefs.edit().putString("ponte", in.getStringExtra("ponte")).putString("pin", in.getStringExtra("pin")).apply();
+    if (in != null && in.getStringExtra("ponte") != null) prefs.edit().putString("ponte", in.getStringExtra("ponte")).putString("pin", in.getStringExtra("pin"))
+      .putBoolean("robot", in.getBooleanExtra("robot", false)).apply();
 
     LinearLayout tutto = new LinearLayout(this);
     tutto.setOrientation(LinearLayout.VERTICAL);
@@ -192,6 +203,11 @@ public class BrowserActivity extends Activity {
     bDesktop.setTextSize(12);
     giu.addView(bDesktop, new LinearLayout.LayoutParams(dp(64), dp(48)));
     segnaDesktop();
+    if (robot()) {
+      Button bRobot = tasto("⚙", v -> pannelloRobot());
+      bRobot.setTextSize(18);
+      giu.addView(bRobot, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    }
     bStop = tasto("STOP", v -> stop());
     bStop.setBackgroundColor(ROSSO);
     giu.addView(bStop, new LinearLayout.LayoutParams(dp(96), dp(48)));
@@ -203,6 +219,73 @@ public class BrowserActivity extends Activity {
     web.loadUrl(prefs.getString("ultima", "https://www.google.com"));
     h.post(giro);
     indietroTelefono();
+    if (robot()) h.postDelayed(this::avviaRobot, 1500);
+  }
+
+  // ---------- modalita ROBOT ----------
+  boolean robot() { return prefs.getBoolean("robot", false); }
+
+  // All'apertura: CONDIVIDI acceso da solo; la prima volta (o se manca qualcosa) la configurazione del telefono.
+  void avviaRobot() {
+    if (!robot()) return;
+    if (!condividi) condividi(true);
+    if (!robotPronto()) pannelloRobot();
+  }
+
+  boolean batteriaLibera() {
+    if (Build.VERSION.SDK_INT < 23) return true;
+    try { return ((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); } catch (Exception e) { return false; }
+  }
+  boolean puoRiaprirsi() { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this); }
+  boolean notificheOk() {
+    return Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+  }
+  boolean anydesk() {
+    try { getPackageManager().getPackageInfo(ANYDESK, 0); return true; } catch (Exception e) { return false; }
+  }
+  boolean robotPronto() { return batteriaLibera() && puoRiaprirsi() && notificheOk(); }
+
+  // Tasto ⚙: ogni riga dice se e a posto; toccandola si apre l'impostazione giusta di Android (Daniel preme solo Consenti / attiva).
+  @SuppressLint("BatteryLife")
+  void pannelloRobot() {
+    String[] voci = {
+      (batteriaLibera() ? "✓ Batteria: senza limiti" : "✗ Batteria: tocca e premi Consenti"),
+      (puoRiaprirsi() ? "✓ Si riapre da solo dopo un riavvio" : "✗ Riapertura da sola: tocca e attiva APPINSTALL-X"),
+      (notificheOk() ? "✓ Notifica del robot" : "✗ Notifiche: tocca e premi Consenti"),
+      (anydesk() ? "✓ AnyDesk installato (tocca per aprirlo)" : "✗ AnyDesk: tocca per installarlo dal Play Store"),
+      "Esci dalla modalita robot"
+    };
+    new AlertDialog.Builder(this)
+      .setTitle("ROBOT-X - telefono per gli ordini")
+      .setMessage(null)
+      .setItems(voci, (d, i) -> {
+        try {
+          if (i == 0 && Build.VERSION.SDK_INT >= 23)
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+          else if (i == 1 && Build.VERSION.SDK_INT >= 23)
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+          else if (i == 2 && Build.VERSION.SDK_INT >= 33)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7);
+          else if (i == 3) {
+            Intent a = getPackageManager().getLaunchIntentForPackage(ANYDESK);
+            if (a != null) startActivity(a);
+            else {
+              try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + ANYDESK))); }
+              catch (Exception e) { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + ANYDESK))); }
+            }
+          } else if (i == 4) esciRobot();
+        } catch (Exception e) { avviso("Non riesco ad aprire questa impostazione: " + e.getMessage()); }
+      })
+      .setNegativeButton("Chiudi", null)
+      .show();
+  }
+
+  void esciRobot() {
+    new AlertDialog.Builder(this)
+      .setMessage("Uscire dalla modalita robot? Il telefono non lavora piu da solo (si rientra aprendo ROBOT-X da APPINSTALL-X).")
+      .setPositiveButton("Esci", (d, w) -> { prefs.edit().putBoolean("robot", false).apply(); condividi(false); recreate(); })
+      .setNegativeButton("No", null)
+      .show();
   }
 
   // Riaperto dalla pagina dell'app (anche di un altro account): link e PIN nuovi.
@@ -210,8 +293,11 @@ public class BrowserActivity extends Activity {
   protected void onNewIntent(Intent in) {
     super.onNewIntent(in);
     if (in != null && in.getStringExtra("ponte") != null) {
+      boolean eraRobot = robot(), rb = in.getBooleanExtra("robot", false);
       condividi(false);
-      prefs.edit().putString("ponte", in.getStringExtra("ponte")).putString("pin", in.getStringExtra("pin")).apply();
+      prefs.edit().putString("ponte", in.getStringExtra("ponte")).putString("pin", in.getStringExtra("pin")).putBoolean("robot", rb).apply();
+      if (eraRobot != rb) recreate(); // tasto ⚙ e avvio da solo solo nella modalita robot
+      else if (rb) h.postDelayed(this::avviaRobot, 1500);
     }
   }
 
@@ -288,7 +374,8 @@ public class BrowserActivity extends Activity {
   void condividi(boolean on) {
     if (on && (ponte().isEmpty() || pin().isEmpty())) { avviso("Apri il browser dalla pagina dell'app MAGICBROWSER-X."); on = false; }
     condividi = on;
-    bCondividi.setText(on ? "CONDIVISO CON CLAUDE (tocca per spegnere)" : "CONDIVIDI CON CLAUDE");
+    bCondividi.setText(robot() ? (on ? "ROBOT AL LAVORO (tocca per fermare)" : "ROBOT FERMO (tocca per avviare)")
+      : (on ? "CONDIVISO CON CLAUDE (tocca per spegnere)" : "CONDIVIDI CON CLAUDE"));
     bCondividi.setBackgroundColor(on ? 0xFF2E7D32 : GRIGIO);
     if (on) {
       statoDaMandare = true; ultimaImpronta = ""; ultimoComando = SystemClock.uptimeMillis();
@@ -343,6 +430,7 @@ public class BrowserActivity extends Activity {
   void passo() {
     if (!condividi) return;
     long ora = SystemClock.uptimeMillis();
+    if (robot() && ora - ultimoBattito >= BATTITO_MS) { ultimoBattito = ora; statoDaMandare = true; } // battito del robot
     if (!eseguo && (statoDaMandare || ora - ultimoControllo >= CONTROLLO_MS)) {
       boolean forza = statoDaMandare;
       statoDaMandare = false;
@@ -666,7 +754,7 @@ public class BrowserActivity extends Activity {
   void segnale(String t, boolean ok) {
     if (!condividi) return;
     String ora = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ITALY).format(new java.util.Date());
-    bCondividi.setText("CONDIVISO · " + (t.length() > 70 ? t.substring(0, 70) + "…" : t) + " " + ora);
+    bCondividi.setText((robot() ? "ROBOT · " : "CONDIVISO · ") + (t.length() > 70 ? t.substring(0, 70) + "…" : t) + " " + ora);
     bCondividi.setBackgroundColor(ok ? 0xFF2E7D32 : 0xFFEF6C00);
   }
 

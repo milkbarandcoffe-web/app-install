@@ -9,10 +9,15 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- ROBOT-X (telefono dedicato agli ordini): batteria senza limiti, riapertura dopo riavvio, Wi-Fi sveglio a schermo spento -->
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
   <queries>
     <package android:name="com.android.chrome" />
     <package android:name="com.anthropic.claude" />
+    <package android:name="com.anydesk.anydeskandroid" />
     <intent>
       <action android:name="android.intent.action.VIEW" />
       <data android:scheme="https" />
@@ -55,6 +60,16 @@
       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
       android:exported="false"
       android:windowSoftInputMode="adjustResize" />
+
+    <!-- ROBOT-X: riapre il browser robot dopo un riavvio o un aggiornamento dell'app -->
+    <receiver
+      android:name=".AvvioRobot"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
 
     <service
       android:name=".AbxServizio"
