@@ -3,6 +3,8 @@
 // Servizio in primo piano acceso finche CONDIVIDI e attivo: tiene vivo APPINSTALL-X (Android non lo congela in secondo piano)
 // cosi il browser continua a eseguire i comandi di Claude anche se Daniel e in un'altra app. Notifica fissa con STOP e APRI.
 // Il browser vero resta in BrowserActivity: se Daniel lo chiude (✕ o lo toglie dalle app recenti) il servizio si spegne.
+// 11/12/2026 (richiesta utente: telefono ROBOT sempre in carica a schermo spento): in modalita robot la sveglia non scade
+// (prima max 2 ore: dopo, di notte, le richieste della pagina restavano bloccate) e il Wi-Fi resta sveglio.
 package com.dz.install;
 
 import android.app.Notification;
@@ -13,6 +15,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -21,6 +24,9 @@ public class AbxServizio extends Service {
   static final String CANALE = "abx", STOP = "com.dz.install.ABX_STOP";
   static final int ID = 4711;
   PowerManager.WakeLock sveglia;
+  WifiManager.WifiLock wifi;
+
+  static boolean robot(Context c) { return c.getSharedPreferences("abx", MODE_PRIVATE).getBoolean("robot", false); }
 
   static void accendi(Context c) {
     Intent i = new Intent(c, AbxServizio.class);
@@ -44,11 +50,21 @@ public class AbxServizio extends Service {
     Notification n = notifica();
     if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
     else startForeground(ID, n);
+    boolean rb = robot(this);
     if (sveglia == null) {
-      // Schermo spento: il telefono non si addormenta mentre Claude lavora (max 2 ore, poi Android la toglie da solo).
+      // Schermo spento: il telefono non si addormenta mentre Claude lavora (max 2 ore, poi Android la toglie da solo; robot: senza scadenza).
       sveglia = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dxzapp:abx");
       sveglia.setReferenceCounted(false);
-      sveglia.acquire(2 * 60 * 60 * 1000L);
+      if (rb) sveglia.acquire(); else sveglia.acquire(2 * 60 * 60 * 1000L);
+    }
+    if (rb && wifi == null) {
+      try {
+        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+        @SuppressWarnings("deprecation") int modo = WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+        wifi = wm.createWifiLock(modo, "dxzapp:robot");
+        wifi.setReferenceCounted(false);
+        wifi.acquire();
+      } catch (Exception e) { wifi = null; }
     }
     return START_NOT_STICKY;
   }
@@ -64,8 +80,8 @@ public class AbxServizio extends Service {
     PendingIntent ferma = PendingIntent.getService(this, 2, new Intent(this, AbxServizio.class).setAction(STOP), f);
     Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CANALE) : new Notification.Builder(this);
     b.setSmallIcon(android.R.drawable.ic_menu_view)
-      .setContentTitle("MAGICBROWSER-X condiviso con Claude")
-      .setContentText("Funziona anche in secondo piano. Tocca per aprire il browser.")
+      .setContentTitle(robot(this) ? "ROBOT-X al lavoro" : "MAGICBROWSER-X condiviso con Claude")
+      .setContentText(robot(this) ? "Telefono robot: lavora anche a schermo spento. Tienilo in carica." : "Funziona anche in secondo piano. Tocca per aprire il browser.")
       .setOngoing(true)
       .setContentIntent(apri)
       .addAction(new Notification.Action.Builder(null, "STOP", ferma).build())
@@ -78,6 +94,8 @@ public class AbxServizio extends Service {
   public void onDestroy() {
     if (sveglia != null && sveglia.isHeld()) sveglia.release();
     sveglia = null;
+    if (wifi != null && wifi.isHeld()) wifi.release();
+    wifi = null;
     super.onDestroy();
   }
 
