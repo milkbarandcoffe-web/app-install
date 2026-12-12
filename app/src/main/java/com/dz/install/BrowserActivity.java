@@ -112,6 +112,9 @@ public class BrowserActivity extends Activity {
     super.onCreate(b);
     prefs = getSharedPreferences("abx", MODE_PRIVATE);
     pagina = leggiAsset("abx-pagina.js");
+    String salvata = leggiFile("abx-pagina-ponte.js");
+    if (versione(salvata) > versione(pagina)) pagina = salvata;
+    h.postDelayed(aggiornaPagina, 5000);
     attiva = this;
     Intent in = getIntent();
     if (in != null && in.getStringExtra("ponte") != null) prefs.edit().putString("ponte", in.getStringExtra("ponte")).putString("pin", in.getStringExtra("pin"))
@@ -363,6 +366,7 @@ public class BrowserActivity extends Activity {
     h.removeCallbacksAndMessages(null);
     rete.shutdown(); // gli esiti gia in coda partono ancora
     reteStato.shutdownNow();
+    retePagina.shutdownNow();
     super.onDestroy();
   }
 
@@ -811,6 +815,70 @@ public class BrowserActivity extends Activity {
       i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
       startActivity(i);
     } catch (Exception e) { avviso("Chat di Claude non apribile: " + e.getMessage()); }
+  }
+
+  // 12/12/2026 (richiesta utente: il telefono robot non si tocca): pagina.js presa anche dal ponte (?api=pagina&k=PIN), all'apertura e poi ogni ora.
+  // Si usa solo se la versione nell'intestazione ("pagina.js (0.8.4") e piu nuova di quella in uso; salvata nel telefono per i riavvii.
+  // Cosi le correzioni di pagina.js arrivano senza aggiornare l'APK (l'APK resta da aggiornare a mano solo per le parti Java).
+  final ExecutorService retePagina = Executors.newSingleThreadExecutor();
+  final Runnable aggiornaPagina = new Runnable() { public void run() {
+    h.removeCallbacks(this);
+    h.postDelayed(this, 3600000);
+    final String url = ponte(), k = pin();
+    if (url.isEmpty() || k.isEmpty() || retePagina.isShutdown()) return;
+    retePagina.execute(() -> {
+      try {
+        String u = url + (url.contains("?") ? "&" : "?") + "api=pagina&k=" + java.net.URLEncoder.encode(k, "UTF-8");
+        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+        biscotti(c, u);
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        int code = c.getResponseCode();
+        for (int i = 0; i < 5 && code >= 300 && code < 400; i++) {
+          String dove = c.getHeaderField("Location");
+          c.disconnect();
+          if (dove == null) break;
+          c = (HttpURLConnection) new URL(dove).openConnection();
+          biscotti(c, dove);
+          c.setInstanceFollowRedirects(false);
+          c.setConnectTimeout(15000);
+          c.setReadTimeout(30000);
+          code = c.getResponseCode();
+        }
+        if (code != 200) { c.disconnect(); return; }
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        try (InputStream in = c.getInputStream()) { byte[] b = new byte[8192]; int l; while ((l = in.read(b)) > 0) o.write(b, 0, l); }
+        c.disconnect();
+        final String t = o.toString("UTF-8");
+        if (!t.startsWith("// MAGICBROWSER-X - pagina.js (") || !t.contains("ABX")) return;
+        h.post(() -> {
+          if (versione(t) <= versione(pagina)) return;
+          pagina = t;
+          scriviFile("abx-pagina-ponte.js", t);
+          segnale("pagina.js aggiornata dal ponte", true);
+        });
+      } catch (Exception e) { }
+    });
+  } };
+  static final java.util.regex.Pattern VER = java.util.regex.Pattern.compile("pagina\\.js \\((\\d+)\\.(\\d+)(?:\\.(\\d+))?");
+  static int versione(String js) {
+    if (js == null) return -1;
+    java.util.regex.Matcher m = VER.matcher(js.length() > 300 ? js.substring(0, 300) : js);
+    if (!m.find()) return -1;
+    return Integer.parseInt(m.group(1)) * 10000 + Integer.parseInt(m.group(2)) * 100 + (m.group(3) == null ? 0 : Integer.parseInt(m.group(3)));
+  }
+  String leggiFile(String n) {
+    try (InputStream in = openFileInput(n)) {
+      ByteArrayOutputStream o = new ByteArrayOutputStream();
+      byte[] b = new byte[8192];
+      int l;
+      while ((l = in.read(b)) > 0) o.write(b, 0, l);
+      return o.toString("UTF-8");
+    } catch (Exception e) { return ""; }
+  }
+  void scriviFile(String n, String t) {
+    try (OutputStream o = openFileOutput(n, MODE_PRIVATE)) { o.write(t.getBytes(StandardCharsets.UTF_8)); } catch (Exception e) { }
   }
 
   String leggiAsset(String n) {
