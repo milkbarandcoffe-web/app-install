@@ -1,5 +1,5 @@
-// MAGICBROWSER-X - pagina.js (0.8.4, 12/12/2026: click N con TESTO "semplice" o "tocco") (0.8.3, 11/12/2026: clic per testo, vedi perTesto) (0.8.2, 10/12/2026): nelle intestazioni un token senza date esce "(nascosto, senza data, N caratteri)";
-//   la risposta di rete comincia con "[pagina 0.8.4]" per sapere che versione gira sul telefono.
+// MAGICBROWSER-X - pagina.js (0.8.5, 12/12/2026: comando pulisci) (0.8.4, 12/12/2026: click N con TESTO "semplice" o "tocco") (0.8.3, 11/12/2026: clic per testo, vedi perTesto) (0.8.2, 10/12/2026): nelle intestazioni un token senza date esce "(nascosto, senza data, N caratteri)";
+//   la risposta di rete comincia con "[pagina 0.8.5]" per sapere che versione gira sul telefono.
 // 0.8.1 ( 10/12/2026, richiesta utente: sapere quanto dura la sessione del back office):
 //   un token JWT nascosto esce come "(nascosto, creato GG/MM/AAAA hh:mm, scade GG/MM/AAAA hh:mm)": solo le date, mai il token.
 // 0.8, 10/12/2026, richiesta utente: vedere le richieste che la pagina manda al server, per rifarle da un trigger Google):
@@ -120,13 +120,13 @@
   // ESITO del comando rete: righe leggibili, al massimo ~20000 caratteri (le piu recenti restano).
   function rete(testo) {
     if (/^svuota/i.test(String(testo || '').trim())) { var n0 = RETE.length; RETE.length = 0; return 'svuotato (' + n0 + ' richieste)'; }
-    if (!RETE.length) return '[pagina 0.8.4] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
+    if (!RETE.length) return '[pagina 0.8.5] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
     var righe = RETE.map(function (x, i) {
       return '#' + (i + 1) + ' ' + x.ora + ' ' + x.tipo + ' ' + x.metodo + ' ' + x.url + ' -> ' + (x.codice == null ? '(in corso)' : x.codice) +
         '\n  intestazioni: ' + JSON.stringify(x.intest) + '\n  invio: ' + (x.invio || '(vuoto)') + '\n  risposta: ' + (x.risposta == null ? '(non arrivata)' : x.risposta || '(vuota)');
     });
-    var out = '[pagina 0.8.4]\n' + righe.join('\n');
-    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.4] (piu vecchie tolte)\n' + righe.join('\n'); }
+    var out = '[pagina 0.8.5]\n' + righe.join('\n');
+    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.5] (piu vecchie tolte)\n' + righe.join('\n'); }
     return out.slice(0, 20000);
   }
   // Attesa automatica: ora dell'ultima modifica della pagina (nodi e testi; gli attributi no, cambiano di continuo con le animazioni).
@@ -398,6 +398,9 @@
       }
       else if (c.cmd === 'goto') location.href = testo;
       else if (c.cmd === 'back') history.back();
+      // 0.8.5 (Daniel 12/12: carrello del form Pienissimo rimasto pieno dopo un giro fallito): pulisci = svuota i dati che il sito
+      // tiene nel browser (localStorage e sessionStorage di questo sito) e ricarica la pagina. I cookie restano (login).
+      else if (c.cmd === 'pulisci') { try { localStorage.clear(); } catch (x) { } try { sessionStorage.clear(); } catch (x) { } setTimeout(function () { location.reload(); }, 50); }
       else throw new Error('Comando non previsto: ' + c.cmd);
       ULTIMA = Date.now();
       return { ok: true };
