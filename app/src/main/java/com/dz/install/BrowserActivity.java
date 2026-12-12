@@ -257,7 +257,7 @@ public class BrowserActivity extends Activity {
       (puoRiaprirsi() ? "✓ Si riapre da solo dopo un riavvio" : "✗ Riapertura da sola: tocca e attiva APPINSTALL-X"),
       (notificheOk() ? "✓ Notifica del robot" : "✗ Notifiche: tocca e premi Consenti"),
       (anydesk() ? "✓ AnyDesk installato (tocca per aprirlo)" : "✗ AnyDesk: tocca per installarlo dal Play Store"),
-      (prefs.getBoolean("schermo", false) ? "✓ Schermo sempre acceso, luce al minimo (tocca per spegnere)" : "○ Schermo sempre acceso, luce al minimo (tocca per accendere)"),
+      (prefs.getBoolean("schermo", true) ? "✓ Schermo sempre acceso, luce al minimo (tocca per spegnere)" : "○ Schermo sempre acceso, luce al minimo (tocca per accendere)"),
       "Esci dalla modalita robot"
     };
     new AlertDialog.Builder(this)
@@ -278,7 +278,7 @@ public class BrowserActivity extends Activity {
               try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + ANYDESK))); }
               catch (Exception e) { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + ANYDESK))); }
             }
-          } else if (i == 4) { prefs.edit().putBoolean("schermo", !prefs.getBoolean("schermo", false)).apply(); schermo(); pannelloRobot(); }
+          } else if (i == 4) { prefs.edit().putBoolean("schermo", !prefs.getBoolean("schermo", true)).apply(); schermo(); pannelloRobot(); }
           else if (i == 5) esciRobot();
         } catch (Exception e) { avviso("Non riesco ad aprire questa impostazione: " + e.getMessage()); }
       })
@@ -288,9 +288,34 @@ public class BrowserActivity extends Activity {
 
   // 12/12/2026 (richiesta utente, opzione nel tasto ⚙): a schermo spento le foto arrivano grigie (dal 11/12 22:04).
   // Opzione 1 (sempre attiva): foto col disegno della WebView se quella dello schermo e tutta di un colore (vedi foto()).
-  // Opzione 2 (da ⚙, spenta di base): schermo sempre acceso con luce al minimo, anche sopra il blocco schermo.
+  // Opzione 2 (da ⚙): schermo sempre acceso con luce al minimo, anche sopra il blocco schermo.
+  // 12/12/2026 sera (richiesta utente: "che riaccenda lo schermo quando si spegne"): accesa di base nel robot, e se lo schermo
+  // si spegne lo stesso (tasto, tempo del telefono) l'app lo riaccende subito con un wake lock che sveglia lo schermo.
+  final android.content.BroadcastReceiver svegliaSchermo = new android.content.BroadcastReceiver() {
+    @Override public void onReceive(android.content.Context c, Intent i) {
+      if (!robot() || !prefs.getBoolean("schermo", true)) return;
+      h.postDelayed(() -> {
+        try {
+          PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+          @SuppressWarnings("deprecation")
+          PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "dzinstall:sveglia");
+          wl.acquire(5000);
+          schermo();
+        } catch (Exception e) { }
+      }, 1500);
+    }
+  };
+  boolean svegliaAttiva = false;
+  void svegliaAccendi() {
+    if (svegliaAttiva) return;
+    android.content.IntentFilter f = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+    if (Build.VERSION.SDK_INT >= 33) registerReceiver(svegliaSchermo, f, android.content.Context.RECEIVER_NOT_EXPORTED);
+    else registerReceiver(svegliaSchermo, f);
+    svegliaAttiva = true;
+  }
   void schermo() {
-    boolean on = robot() && prefs.getBoolean("schermo", false);
+    svegliaAccendi();
+    boolean on = robot() && prefs.getBoolean("schermo", true);
     android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
     if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -376,6 +401,7 @@ public class BrowserActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    if (svegliaAttiva) { try { unregisterReceiver(svegliaSchermo); } catch (Exception e) { } svegliaAttiva = false; }
     if (condividi) annullaCoda("browser chiuso");
     AbxServizio.spegni(this);
     if (attiva == this) attiva = null;
