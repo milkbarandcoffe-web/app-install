@@ -1,5 +1,5 @@
-// MAGICBROWSER-X - pagina.js (0.8.3, 11/12/2026: clic per testo, vedi perTesto) (0.8.2, 10/12/2026): nelle intestazioni un token senza date esce "(nascosto, senza data, N caratteri)";
-//   la risposta di rete comincia con "[pagina 0.8.3]" per sapere che versione gira sul telefono.
+// MAGICBROWSER-X - pagina.js (0.8.4, 12/12/2026: click N con TESTO "semplice" o "tocco") (0.8.3, 11/12/2026: clic per testo, vedi perTesto) (0.8.2, 10/12/2026): nelle intestazioni un token senza date esce "(nascosto, senza data, N caratteri)";
+//   la risposta di rete comincia con "[pagina 0.8.4]" per sapere che versione gira sul telefono.
 // 0.8.1 ( 10/12/2026, richiesta utente: sapere quanto dura la sessione del back office):
 //   un token JWT nascosto esce come "(nascosto, creato GG/MM/AAAA hh:mm, scade GG/MM/AAAA hh:mm)": solo le date, mai il token.
 // 0.8, 10/12/2026, richiesta utente: vedere le richieste che la pagina manda al server, per rifarle da un trigger Google):
@@ -120,13 +120,13 @@
   // ESITO del comando rete: righe leggibili, al massimo ~20000 caratteri (le piu recenti restano).
   function rete(testo) {
     if (/^svuota/i.test(String(testo || '').trim())) { var n0 = RETE.length; RETE.length = 0; return 'svuotato (' + n0 + ' richieste)'; }
-    if (!RETE.length) return '[pagina 0.8.3] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
+    if (!RETE.length) return '[pagina 0.8.4] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
     var righe = RETE.map(function (x, i) {
       return '#' + (i + 1) + ' ' + x.ora + ' ' + x.tipo + ' ' + x.metodo + ' ' + x.url + ' -> ' + (x.codice == null ? '(in corso)' : x.codice) +
         '\n  intestazioni: ' + JSON.stringify(x.intest) + '\n  invio: ' + (x.invio || '(vuoto)') + '\n  risposta: ' + (x.risposta == null ? '(non arrivata)' : x.risposta || '(vuota)');
     });
-    var out = '[pagina 0.8.3]\n' + righe.join('\n');
-    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.3] (piu vecchie tolte)\n' + righe.join('\n'); }
+    var out = '[pagina 0.8.4]\n' + righe.join('\n');
+    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.4] (piu vecchie tolte)\n' + righe.join('\n'); }
     return out.slice(0, 20000);
   }
   // Attesa automatica: ora dell'ultima modifica della pagina (nodi e testi; gli attributi no, cambiano di continuo con le animazioni).
@@ -142,7 +142,7 @@
   function visCampo(e) { return visibile(e) || !!(s2(e) && visibile(s2(e))); }
   function rett(e) { return (s2(e) || e).getBoundingClientRect(); }
   // Tocco vero: molti componenti (select2, menu) si aprono su mousedown/mouseup e non sul solo click.
-  function tocca(e) {
+  function tocca(e, senzaClick) {
     var r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, view: window, button: 0, buttons: 1, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
     var P = window.PointerEvent || MouseEvent;
     e.dispatchEvent(new P('pointerdown', Object.assign({ pointerType: 'mouse', isPrimary: true }, o)));
@@ -150,7 +150,7 @@
     o.buttons = 0;
     e.dispatchEvent(new P('pointerup', Object.assign({ pointerType: 'mouse', isPrimary: true }, o)));
     e.dispatchEvent(new MouseEvent('mouseup', o));
-    if (document.contains(e)) e.click();
+    if (!senzaClick && document.contains(e)) e.click();
   }
   function testo(e) {
     var t = e.getAttribute('aria-label') || e.innerText || e.value || e.placeholder || e.title || e.alt || '';
@@ -350,7 +350,16 @@
         if (!e || !document.contains(e)) throw new Error('Elemento ' + n + ' non c\'e piu: rileggi la pagina o usa il nome.');
       } else if (nome != null) e = c.cmd === 'click' ? perTesto(nome, true) : c.cmd === 'indica' ? (function () { try { return campo(nome); } catch (x) { return perTesto(nome); } })() : campo(nome);
       else if (c.cmd === 'click' && testo) e = perTesto(testo, true);
-      if (c.cmd === 'click') { if (!e) throw new Error('click: serve il numero, il nome o il testo.'); e.scrollIntoView({ block: 'center' }); tocca(e); }
+      if (c.cmd === 'click') {
+        if (!e) throw new Error('click: serve il numero, il nome o il testo.');
+        e.scrollIntoView({ block: 'center' });
+        // 0.8.4: con N numerico, TESTO "semplice" = solo click (niente pointer/mouse), TESTO "tocco" = solo pointer/mouse (niente click).
+        // Per le voci che col tocco completo si aprono e si richiudono subito (ipotesi: fisarmoniche dei messaggi nel back office Pienissimo).
+        var modo = n != null ? String(testo || '').trim().toLowerCase() : '';
+        if (modo === 'semplice') e.click();
+        else if (modo === 'tocco') tocca(e, true);
+        else tocca(e);
+      }
       else if (c.cmd === 'type') {
         if (!e) throw new Error('type: serve il numero o il nome del campo (N, oppure TESTO "Nome campo :: valore").');
         (s2(e) || e).scrollIntoView({ block: 'center' });
