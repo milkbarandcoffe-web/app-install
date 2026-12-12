@@ -207,6 +207,7 @@ public class BrowserActivity extends Activity {
     giu.addView(bDesktop, new LinearLayout.LayoutParams(dp(64), dp(48)));
     segnaDesktop();
     if (robot()) {
+      schermo();
       Button bRobot = tasto("⚙", v -> pannelloRobot());
       bRobot.setTextSize(18);
       giu.addView(bRobot, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -256,6 +257,7 @@ public class BrowserActivity extends Activity {
       (puoRiaprirsi() ? "✓ Si riapre da solo dopo un riavvio" : "✗ Riapertura da sola: tocca e attiva APPINSTALL-X"),
       (notificheOk() ? "✓ Notifica del robot" : "✗ Notifiche: tocca e premi Consenti"),
       (anydesk() ? "✓ AnyDesk installato (tocca per aprirlo)" : "✗ AnyDesk: tocca per installarlo dal Play Store"),
+      (prefs.getBoolean("schermo", false) ? "✓ Schermo sempre acceso, luce al minimo (tocca per spegnere)" : "○ Schermo sempre acceso, luce al minimo (tocca per accendere)"),
       "Esci dalla modalita robot"
     };
     new AlertDialog.Builder(this)
@@ -276,11 +278,25 @@ public class BrowserActivity extends Activity {
               try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + ANYDESK))); }
               catch (Exception e) { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + ANYDESK))); }
             }
-          } else if (i == 4) esciRobot();
+          } else if (i == 4) { prefs.edit().putBoolean("schermo", !prefs.getBoolean("schermo", false)).apply(); schermo(); pannelloRobot(); }
+          else if (i == 5) esciRobot();
         } catch (Exception e) { avviso("Non riesco ad aprire questa impostazione: " + e.getMessage()); }
       })
       .setNegativeButton("Chiudi", null)
       .show();
+  }
+
+  // 12/12/2026 (richiesta utente, opzione nel tasto ⚙): a schermo spento le foto arrivano grigie (dal 11/12 22:04).
+  // Opzione 1 (sempre attiva): foto col disegno della WebView se quella dello schermo e tutta di un colore (vedi foto()).
+  // Opzione 2 (da ⚙, spenta di base): schermo sempre acceso con luce al minimo, anche sopra il blocco schermo.
+  void schermo() {
+    boolean on = robot() && prefs.getBoolean("schermo", false);
+    android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+    if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    lp.screenBrightness = on ? 0.01f : android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+    getWindow().setAttributes(lp);
+    if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on); }
   }
 
   void esciRobot() {
@@ -496,12 +512,21 @@ public class BrowserActivity extends Activity {
       web.getLocationInWindow(p);
       try {
         PixelCopy.request(getWindow(), new Rect(p[0], p[1], p[0] + w, p[1] + hh), b, res -> {
-          if (res == PixelCopy.SUCCESS) f.fatto(jpeg(b)); else f.fatto(disegna(b));
+          // 12/12/2026: a schermo spento PixelCopy riesce ma da un'immagine tutta grigia: allora si prova col disegno della WebView.
+          if (res == PixelCopy.SUCCESS && !uniforme(b)) f.fatto(jpeg(b)); else f.fatto(disegna(Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888)));
         }, h);
         return;
       } catch (Exception e) { /* si prova col disegno */ }
     }
     f.fatto(disegna(b));
+  }
+  // Immagine di un solo colore (controllo su una griglia 12x12): foto non riuscita.
+  static boolean uniforme(Bitmap b) {
+    try {
+      int w = b.getWidth(), hh = b.getHeight(), c0 = b.getPixel(w / 2, hh / 2);
+      for (int i = 1; i < 12; i++) for (int j = 1; j < 12; j++) if (b.getPixel(w * i / 12, hh * j / 12) != c0) return false;
+      return true;
+    } catch (Exception e) { return false; }
   }
   String disegna(Bitmap b) {
     try {
