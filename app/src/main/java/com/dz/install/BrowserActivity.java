@@ -207,6 +207,13 @@ public class BrowserActivity extends Activity {
     giu.addView(bDesktop, new LinearLayout.LayoutParams(dp(64), dp(48)));
     segnaDesktop();
     if (robot()) {
+      // 12/12/2026 (richiesta utente): a schermo spento il browser non disegna e le foto arrivano grigie (visto dal 11/12 22:04).
+      // In modalita robot lo schermo resta acceso (telefono sempre in carica) con luminosita al minimo, anche sopra il blocco schermo.
+      getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+      android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+      lp.screenBrightness = 0.01f;
+      getWindow().setAttributes(lp);
+      if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
       Button bRobot = tasto("⚙", v -> pannelloRobot());
       bRobot.setTextSize(18);
       giu.addView(bRobot, new LinearLayout.LayoutParams(dp(48), dp(48)));
