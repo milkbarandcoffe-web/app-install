@@ -291,6 +291,7 @@
   }
   // Scala della pagina (tasti − e + di APPINSTALL-X = CSS zoom su html): il velo resta a grandezza normale e il laser al posto giusto.
   function zz() { var z = parseFloat(getComputedStyle(document.documentElement).zoom); return z > 0 ? z : 1; }
+  var TELEFONO = /Android/i.test(navigator.userAgent);
   function togliVelo() { if (VELO && VELO.parentNode) VELO.parentNode.removeChild(VELO); VELO = null; }
   // Riquadro con il messaggio di Claude. sec > 0: sparisce da solo; altrimenti resta finche Daniel tocca OK. chat: tasto per tornare in chat.
   function velo(t, sec, chat) {
@@ -309,6 +310,8 @@
     var ok = document.createElement('button'); ok.textContent = 'OK'; ok.onclick = togliVelo; tb.appendChild(ok);
     b.appendChild(tt); b.appendChild(tx); b.appendChild(tb); v.appendChild(b);
     v.style.zoom = String(1 / zz());
+    // PC (0.7.2, 07/12/2026: la finestra puo finire sotto la barra delle applicazioni di Windows): riquadro in alto. Telefono: in basso.
+    if (!TELEFONO) { v.style.top = '12px'; v.style.bottom = 'auto'; }
     document.documentElement.appendChild(v); VELO = v;
     if (sec > 0) setTimeout(function () { if (VELO === v) togliVelo(); }, sec * 1000);
   }
@@ -324,8 +327,8 @@
       if (LASER !== l) return;
       if (Date.now() > fine || !document.contains(e)) { if (l.parentNode) l.parentNode.removeChild(l); LASER = null; return; }
       var r = rett(e), z = zz();
-      // il riquadro del messaggio sta in basso; se il laser e in basso va in alto, cosi non lo copre
-      if (VELO) { var giu = r.bottom > innerHeight * 0.55; VELO.style.top = giu ? '12px' : 'auto'; VELO.style.bottom = giu ? 'auto' : '12px'; }
+      // il riquadro del messaggio si sposta dalla parte opposta al laser, cosi non lo copre (PC: in alto, salvo laser in alto)
+      if (VELO) { var giu = TELEFONO ? r.bottom > innerHeight * 0.55 : r.top > innerHeight * 0.35; VELO.style.top = giu ? '12px' : 'auto'; VELO.style.bottom = giu ? 'auto' : '12px'; }
       l.style.zoom = String(1 / z); // rett() e gia in pixel dello schermo
       l.style.left = (r.left - 6) + 'px'; l.style.top = (r.top - 6) + 'px'; l.style.width = (r.width + 12) + 'px'; l.style.height = (r.height + 12) + 'px';
       requestAnimationFrame(segui);
