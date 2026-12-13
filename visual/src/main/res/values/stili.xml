@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="nero">#FF0A0A0A</color>
+  <color name="icona">#FF0E7C66</color>
+  <style name="Tema" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/nero</item>
+    <item name="android:statusBarColor">@color/nero</item>
+    <item name="android:navigationBarColor">@color/nero</item>
+  </style>
+</resources>
