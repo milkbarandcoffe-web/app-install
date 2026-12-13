@@ -5,6 +5,9 @@
 // Il browser vero resta in BrowserActivity: se Daniel lo chiude (✕ o lo toglie dalle app recenti) il servizio si spegne.
 // 11/12/2026 (richiesta utente: telefono ROBOT sempre in carica a schermo spento): in modalita robot la sveglia non scade
 // (prima max 2 ore: dopo, di notte, le richieste della pagina restavano bloccate) e il Wi-Fi resta sveglio.
+// 13/12/2026 (richiesta utente: dopo una sessione AnyDesk restava AnyDesk davanti e le foto del robot venivano grigie):
+// in modalita robot ogni 30 s controlla; se il browser e fuori da almeno 2 minuti e lo schermo e acceso, lo rimette davanti.
+// Serve il permesso "mostra sopra le altre app" (tasto ⚙ del robot). I 2 minuti lasciano tempo per toccare le impostazioni.
 package com.dz.install;
 
 import android.app.Notification;
@@ -17,6 +20,10 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.os.IBinder;
 import android.os.PowerManager;
 
@@ -25,6 +32,27 @@ public class AbxServizio extends Service {
   static final int ID = 4711;
   PowerManager.WakeLock sveglia;
   WifiManager.WifiLock wifi;
+  static final long DAVANTI_OGNI_MS = 30 * 1000L, DAVANTI_DOPO_MS = 2 * 60 * 1000L;
+  final Handler h = new Handler(Looper.getMainLooper());
+  boolean giroDavanti;
+  final Runnable davanti = new Runnable() {
+    @Override
+    public void run() {
+      rimettiDavanti();
+      h.postDelayed(this, DAVANTI_OGNI_MS);
+    }
+  };
+
+  void rimettiDavanti() {
+    if (!robot(this) || BrowserActivity.attiva == null || BrowserActivity.davanti) return;
+    if (SystemClock.elapsedRealtime() - BrowserActivity.fuoriDa < DAVANTI_DOPO_MS) return;
+    if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) return;
+    try { if (!((PowerManager) getSystemService(POWER_SERVICE)).isInteractive()) return; } catch (Exception e) { return; }
+    try {
+      startActivity(new Intent(this, BrowserActivity.class)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    } catch (Exception e) { /* Android non lo permette: resta dov'e */ }
+  }
 
   static boolean robot(Context c) { return c.getSharedPreferences("abx", MODE_PRIVATE).getBoolean("robot", false); }
 
@@ -66,6 +94,7 @@ public class AbxServizio extends Service {
         wifi.acquire();
       } catch (Exception e) { wifi = null; }
     }
+    if (rb && !giroDavanti) { giroDavanti = true; h.postDelayed(davanti, DAVANTI_OGNI_MS); }
     return START_NOT_STICKY;
   }
 
@@ -92,6 +121,8 @@ public class AbxServizio extends Service {
 
   @Override
   public void onDestroy() {
+    h.removeCallbacks(davanti);
+    giroDavanti = false;
     if (sveglia != null && sveglia.isHeld()) sveglia.release();
     sveglia = null;
     if (wifi != null && wifi.isHeld()) wifi.release();
