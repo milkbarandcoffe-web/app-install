@@ -399,6 +399,14 @@ public class BrowserActivity extends Activity {
   @Override
   public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
 
+  // 13/12/2026: AbxServizio guarda questi due valori per rimettere davanti il browser del robot (es. AnyDesk rimasto sopra).
+  static volatile boolean davanti;
+  static volatile long fuoriDa;
+  @Override
+  protected void onResume() { super.onResume(); davanti = true; }
+  @Override
+  protected void onPause() { davanti = false; fuoriDa = SystemClock.elapsedRealtime(); super.onPause(); }
+
   @Override
   protected void onDestroy() {
     if (svegliaAttiva) { try { unregisterReceiver(svegliaSchermo); } catch (Exception e) { } svegliaAttiva = false; }
