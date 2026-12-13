@@ -17,6 +17,7 @@ final class Rete {
     try {
       byte[] dati = corpo.toString().getBytes(StandardCharsets.UTF_8);
       HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+      BrowserActivity.biscotti(c, url); // accesso Google fatto nel browser dell'app (Impostazioni > Accedi a Google)
       c.setInstanceFollowRedirects(false);
       c.setConnectTimeout(15000);
       c.setReadTimeout(timeoutMs);
@@ -30,6 +31,7 @@ final class Rete {
         c.disconnect();
         if (dove == null) break;
         c = (HttpURLConnection) new URL(dove).openConnection();
+        BrowserActivity.biscotti(c, dove);
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(15000);
         c.setReadTimeout(timeoutMs);
@@ -40,7 +42,7 @@ final class Rete {
       try { return new JSONObject(t); }
       catch (Exception e) {
         boolean html = t.contains("<html") || t.contains("<!DOCTYPE");
-        return errore(html ? "il ponte chiede l'accesso Google (HTTP " + code + "): serve il link del ponte aperto a tutti" : "risposta non valida (HTTP " + code + ")");
+        return errore(html ? "il ponte chiede l'accesso Google (HTTP " + code + "): ⚙ > Accedi a Google" : "risposta non valida (HTTP " + code + ")");
       }
     } catch (Exception e) {
       return errore(e.getMessage() == null ? e.toString() : e.getMessage());

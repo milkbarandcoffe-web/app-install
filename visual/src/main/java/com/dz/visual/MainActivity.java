@@ -2,6 +2,7 @@ package com.dz.visual;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -30,7 +31,7 @@ import org.json.JSONObject;
 
 // VISUAL ROBOT (13/12/2026, richiesta Daniel). Un solo APK per due telefoni:
 //   ruolo 1 = VISUAL (telefono di Daniel): vede la pagina del robot, passo passo con AVANTI, tocca, scorre, scrive.
-//   ruolo 2 = ROBOT (telefono robot): in arrivo; per ora il robot resta in APPINSTALL-X (riserva voluta da Daniel).
+//   ruolo 2 = ROBOT (telefono robot): browser robot copiato da APPINSTALL-X (BrowserActivity), che resta di riserva (Daniel 13/12).
 // Parla con il ponte ROBOT-X 0.3 (Visual.gs): vstato ogni 2 s, vavanti, vpasso, vazione, vstop.
 // Le password sul robot le scrive Daniel sul robot (pagina.js rifiuta type sulle password).
 public class MainActivity extends Activity implements FotoView.Azioni {
@@ -114,14 +115,28 @@ public class MainActivity extends Activity implements FotoView.Azioni {
     setContentView(l);
   }
 
+  // Ruolo 2 ROBOT (13/12/2026): apre il browser robot (BrowserActivity, copia di quello di APPINSTALL-X) con link e PIN delle impostazioni.
+  boolean robotAperto = false;
   void ruoloRobot() {
     fermaGiro();
+    if (prefs.getString("ponte", "").isEmpty() || prefs.getString("pin", "").isEmpty()) { impostazioni(); return; }
     LinearLayout l = colonna();
     l.addView(testo("VISUAL ROBOT · ruolo 2 ROBOT", 22, Color.WHITE));
-    l.addView(testo("Il ruolo ROBOT arriva con la prossima versione (si aggiorna da sola). Per ora il robot continua a lavorare dentro APPINSTALL-X, che resta di riserva.", 17, Color.LTGRAY));
-    l.addView(tasto("Cambia ruolo", Color.DKGRAY, v -> { prefs.edit().remove("ruolo").apply(); avvia(); }), lp(-1, dp(64), 0));
+    l.addView(testo("Questo telefono inserisce gli ordini. Il robot di APPINSTALL-X va fermato (resta di riserva): non devono lavorare tutti e due.", 16, Color.LTGRAY));
+    l.addView(tasto("APRI IL ROBOT", Color.rgb(70, 70, 140), v -> apriRobot()), lp(-1, dp(72), 0));
+    l.addView(tasto("Impostazioni (link e PIN)", Color.DKGRAY, v -> impostazioni()), lp(-1, dp(56), 0));
+    l.addView(tasto("Cambia ruolo", Color.DKGRAY, v -> { prefs.edit().remove("ruolo").apply(); avvia(); }), lp(-1, dp(56), 0));
     setContentView(l);
     controllaAggiornamenti(false);
+    if (!robotAperto) { robotAperto = true; h.postDelayed(this::apriRobot, 800); }
+  }
+  void apriRobot() {
+    startActivity(new Intent(this, BrowserActivity.class).putExtra("ponte", prefs.getString("ponte", "")).putExtra("pin", prefs.getString("pin", ""))
+      .putExtra("robot", true).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+  }
+  // Accesso Google nel browser dell'app: i biscotti servono al ponte se il suo link non e aperto a tutti.
+  void accediGoogle() {
+    startActivity(new Intent(this, BrowserActivity.class).putExtra("url", "https://accounts.google.com/"));
   }
 
   void impostazioni() {
@@ -149,6 +164,7 @@ public class MainActivity extends Activity implements FotoView.Azioni {
       prefs.edit().putString("ponte", u).putString("pin", k).apply();
       avvia();
     }), lp(-1, dp(64), 0));
+    l.addView(tasto("Accedi a Google (se il ponte lo chiede)", Color.DKGRAY, v -> accediGoogle()), lp(-1, dp(56), 0));
     l.addView(tasto("Cambia ruolo", Color.DKGRAY, v -> { prefs.edit().remove("ruolo").apply(); avvia(); }), lp(-1, dp(56), 0));
     setContentView(l);
   }
