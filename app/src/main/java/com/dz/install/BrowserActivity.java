@@ -258,6 +258,8 @@ public class BrowserActivity extends Activity {
       (notificheOk() ? "✓ Notifica del robot" : "✗ Notifiche: tocca e premi Consenti"),
       (anydesk() ? "✓ AnyDesk installato (tocca per aprirlo)" : "✗ AnyDesk: tocca per installarlo dal Play Store"),
       (prefs.getBoolean("schermo", true) ? "✓ Schermo sempre acceso, luce al minimo (tocca per spegnere)" : "○ Schermo sempre acceso, luce al minimo (tocca per accendere)"),
+      (Rientro.impostato(prefs) ? (rientroFermo ? "✗ Rientro backoffice FERMO (2 tentativi falliti): tocca per correggere" : "✓ Rientro da solo nel backoffice (tocca per cambiare)")
+        : "✗ Rientro da solo nel backoffice: tocca e scrivi utente e password"),
       "Esci dalla modalita robot"
     };
     new AlertDialog.Builder(this)
@@ -279,7 +281,8 @@ public class BrowserActivity extends Activity {
               catch (Exception e) { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + ANYDESK))); }
             }
           } else if (i == 4) { prefs.edit().putBoolean("schermo", !prefs.getBoolean("schermo", true)).apply(); schermo(); pannelloRobot(); }
-          else if (i == 5) esciRobot();
+          else if (i == 5) impostaRientro();
+          else if (i == 6) esciRobot();
         } catch (Exception e) { avviso("Non riesco ad aprire questa impostazione: " + e.getMessage()); }
       })
       .setNegativeButton("Chiudi", null)
@@ -322,6 +325,104 @@ public class BrowserActivity extends Activity {
     lp.screenBrightness = on ? 0.01f : android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
     getWindow().setAttributes(lp);
     if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on); }
+  }
+
+  // ---------- rientro da solo nel backoffice (14/12/2026, vedi Rientro.java) ----------
+  long suLoginDa = 0, rientroInviato = 0;
+  int rientroFalliti = 0;
+  boolean rientroFermo = false, rientroAvvisato = false;
+
+  // Dal giro (ogni 500 ms), solo nel robot e solo quando non ci sono comandi in corso.
+  void controllaRientro() {
+    if (!robot() || eseguo || corrente != null || !coda.isEmpty() || carica) return;
+    String u = web.getUrl();
+    long ora = SystemClock.uptimeMillis();
+    if (u == null || !Rientro.pagina(u)) {
+      suLoginDa = 0;
+      rientroAvvisato = false;
+      if (rientroInviato > 0 || rientroFermo || rientroFalliti > 0) {
+        boolean mio = rientroInviato > 0;
+        rientroInviato = 0; rientroFalliti = 0; rientroFermo = false;
+        if (mio) { segnale("rientrato nel backoffice", true); mandaStato(true, "RIENTRATO nel backoffice " + oraTesto()); }
+      }
+      return;
+    }
+    if (suLoginDa == 0) { suLoginDa = ora; return; }
+    if (rientroInviato > 0) {                       // LOGIN premuto: dopo 20 s ancora sulla pagina di login = non riuscito
+      if (ora - rientroInviato < 20000) return;
+      rientroInviato = 0;
+      rientroFallito("dopo LOGIN la pagina e ancora quella di accesso (utente o password sbagliati?)");
+      return;
+    }
+    if (ora - suLoginDa < 10000 || rientroFermo) return;
+    if (!Rientro.impostato(prefs)) {
+      if (!rientroAvvisato) { rientroAvvisato = true; allarmeRientro("ROBOT FUORI DAL BACKOFFICE: utente e password per il rientro non impostati (⚙ sul robot)."); }
+      return;
+    }
+    String js;
+    try { js = Rientro.script(prefs); } catch (Exception e) { rientroFallito("utente e password non leggibili: riscrivili nel ⚙"); return; }
+    rientroInviato = ora;
+    segnale("rientro nel backoffice: LOGIN…", true);
+    web.evaluateJavascript(js, r -> {
+      try {
+        org.json.JSONObject e = new org.json.JSONObject(new org.json.JSONArray("[" + r + "]").getString(0));
+        if (!e.optBoolean("ok")) { rientroInviato = 0; rientroFallito(e.optString("msg")); }
+      } catch (Exception er) { rientroInviato = 0; rientroFallito("pagina di accesso non pronta"); }
+    });
+  }
+
+  void rientroFallito(String perche) {
+    rientroFalliti++;
+    suLoginDa = SystemClock.uptimeMillis();
+    if (rientroFalliti >= 2) {                      // 2 di fila: stop, niente altri tentativi (account bloccato) finche non si rientra
+      rientroFermo = true;
+      allarmeRientro("ROBOT FUORI DAL BACKOFFICE: rientro fallito 2 volte (" + perche + "). Il robot non riprova: entra a mano o correggi utente e password nel ⚙.");
+    } else segnale("rientro non riuscito (" + perche + "), riprovo", false);
+  }
+
+  // Avviso grande sul telefono + STATO!G2 nel foglio del robot (lo vedono la pagina ROBOT-X e Claude).
+  void allarmeRientro(String t) {
+    segnale(t, false);
+    mandaStato(true, t + " " + oraTesto());
+    try {
+      new AlertDialog.Builder(this).setTitle("⚠ ROBOT FUORI DAL BACKOFFICE").setMessage(t)
+        .setPositiveButton("⚙ Utente e password", (d, w) -> impostaRientro()).setNegativeButton("Chiudi", null).show();
+    } catch (Exception e) { avviso(t); }
+  }
+
+  static String oraTesto() { return new java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.ITALY).format(new java.util.Date()); }
+
+  // ⚙: Daniel scrive utente e password del backoffice; si salvano cifrati solo nel telefono.
+  void impostaRientro() {
+    LinearLayout l = new LinearLayout(this);
+    l.setOrientation(LinearLayout.VERTICAL);
+    l.setPadding(dp(20), dp(8), dp(20), 0);
+    EditText eu = new EditText(this), ep = new EditText(this);
+    eu.setHint("Utente (email del backoffice)");
+    eu.setSingleLine(true);
+    eu.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+    eu.setText(Rientro.utente(prefs));
+    ep.setHint(Rientro.impostato(prefs) ? "Password (gia salvata: scrivila solo per cambiarla)" : "Password");
+    ep.setSingleLine(true);
+    ep.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    l.addView(eu);
+    l.addView(ep);
+    new AlertDialog.Builder(this)
+      .setTitle("Rientro da solo nel backoffice Pienissimo")
+      .setMessage("Se il robot esce dal backoffice, rientra da solo con questi dati. Restano solo in questo telefono, cifrati: non vanno nel foglio ne a Claude.")
+      .setView(l)
+      .setPositiveButton("Salva", (d, w) -> {
+        String us = eu.getText().toString().trim(), pw = ep.getText().toString();
+        if (pw.isEmpty() && Rientro.impostato(prefs) && us.equals(Rientro.utente(prefs))) {   // stessa password: si riattiva e basta
+          rientroFermo = false; rientroFalliti = 0; suLoginDa = 0; avviso("Rientro riattivato."); return;
+        }
+        if (us.isEmpty() || pw.isEmpty()) { avviso("Servono utente e password."); return; }
+        try { Rientro.salva(prefs, us, pw); rientroFermo = false; rientroFalliti = 0; suLoginDa = 0; avviso("Salvati nel telefono. Il robot rientra da solo quando serve."); }
+        catch (Exception e) { avviso("Non riesco a salvarli: " + e.getMessage()); }
+      })
+      .setNeutralButton("Cancella", (d, w) -> { Rientro.cancella(prefs); avviso("Utente e password cancellati dal telefono."); })
+      .setNegativeButton("Chiudi", null)
+      .show();
   }
 
   void esciRobot() {
@@ -483,6 +584,7 @@ public class BrowserActivity extends Activity {
 
   void passo() {
     if (!condividi) return;
+    controllaRientro();
     long ora = SystemClock.uptimeMillis();
     if (robot() && ora - ultimoBattito >= BATTITO_MS) { ultimoBattito = ora; statoDaMandare = true; } // battito del robot
     if (!eseguo && (statoDaMandare || ora - ultimoControllo >= CONTROLLO_MS)) {
@@ -492,7 +594,7 @@ public class BrowserActivity extends Activity {
       mandaStato(forza, "");
     }
     long ogni = ora - ultimoComando > LENTO_DOPO_MS ? COMANDI_LENTO_MS : COMANDI_MS;
-    if (!eseguo && !chiedo && coda.isEmpty() && ora - ultimiComandi >= ogni) {
+    if (!eseguo && !chiedo && coda.isEmpty() && rientroInviato == 0 && ora - ultimiComandi >= ogni) { // durante il rientro niente comandi nuovi
       ultimiComandi = ora;
       chiedo = true;
       manda(new JSONObject(), "comandi", r -> {
