@@ -217,6 +217,10 @@ public class BrowserActivity extends Activity {
       Button bRobot = tasto("⚙", v -> pannelloRobot());
       bRobot.setTextSize(18);
       giu.addView(bRobot, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    } else {
+      Button bChiave = tasto("🔑", v -> impostaRientro()); // rientro da solo nel backoffice Pienissimo anche qui (14/12/2026)
+      bChiave.setTextSize(18);
+      giu.addView(bChiave, new LinearLayout.LayoutParams(dp(48), dp(48)));
     }
     bStop = tasto("STOP", v -> stop());
     bStop.setBackgroundColor(ROSSO);
@@ -341,9 +345,10 @@ public class BrowserActivity extends Activity {
   int rientroFalliti = 0;
   boolean rientroFermo = false, rientroAvvisato = false;
 
-  // Dal giro (ogni 500 ms), solo nel robot e solo quando non ci sono comandi in corso.
+  // Dal giro (ogni 500 ms), solo quando non ci sono comandi in corso. Robot sempre; telefono di Daniel (14/12, richiesta utente)
+  // solo se ha scritto utente e password col tasto 🔑, anche con CONDIVIDI spento.
   void controllaRientro() {
-    if (!robot() || eseguo || corrente != null || !coda.isEmpty() || carica) return;
+    if (!(robot() || Rientro.impostato(prefs)) || eseguo || corrente != null || !coda.isEmpty() || carica) return;
     String u = web.getUrl();
     long ora = SystemClock.uptimeMillis();
     if (u == null || !Rientro.pagina(u)) {
@@ -352,7 +357,7 @@ public class BrowserActivity extends Activity {
       if (rientroInviato > 0 || rientroFermo || rientroFalliti > 0) {
         boolean mio = rientroInviato > 0;
         rientroInviato = 0; rientroFalliti = 0; rientroFermo = false;
-        if (mio) { segnale("rientrato nel backoffice", true); mandaStato(true, "RIENTRATO nel backoffice " + oraTesto()); }
+        if (mio) { segnale("rientrato nel backoffice", true); if (condividi) mandaStato(true, "RIENTRATO nel backoffice " + oraTesto()); else avviso("Rientrato nel backoffice"); }
       }
       return;
     }
@@ -392,7 +397,7 @@ public class BrowserActivity extends Activity {
   // Avviso grande sul telefono + STATO!G2 nel foglio del robot (lo vedono la pagina ROBOT-X e Claude).
   void allarmeRientro(String t) {
     segnale(t, false);
-    mandaStato(true, t + " " + oraTesto());
+    if (condividi) mandaStato(true, t + " " + oraTesto());
     try {
       new AlertDialog.Builder(this).setTitle("⚠ ROBOT FUORI DAL BACKOFFICE").setMessage(t)
         .setPositiveButton("⚙ Utente e password", (d, w) -> impostaRientro()).setNegativeButton("Chiudi", null).show();
@@ -586,6 +591,7 @@ public class BrowserActivity extends Activity {
   final Runnable giro = new Runnable() {
     @Override
     public void run() {
+      try { controllaRientro(); } catch (Exception e) { }
       try { passo(); } catch (Exception e) { /* il giro non si ferma */ }
       h.postDelayed(this, 500);
     }
@@ -593,7 +599,6 @@ public class BrowserActivity extends Activity {
 
   void passo() {
     if (!condividi) return;
-    controllaRientro();
     long ora = SystemClock.uptimeMillis();
     if (robot() && ora - ultimoBattito >= BATTITO_MS) { ultimoBattito = ora; statoDaMandare = true; } // battito del robot
     if (!eseguo && (statoDaMandare || ora - ultimoControllo >= CONTROLLO_MS)) {
