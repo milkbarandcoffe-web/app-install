@@ -332,7 +332,7 @@ public class BrowserActivity extends Activity {
   }
 
   // ---------- rientro da solo nel backoffice (14/12/2026, vedi Rientro.java) ----------
-  long suLoginDa = 0, rientroInviato = 0;
+  long suLoginDa = 0, rientroInviato = 0, ultimoConferma = 0;
   int rientroFalliti = 0;
   boolean rientroFermo = false, rientroAvvisato = false;
 
@@ -354,12 +354,16 @@ public class BrowserActivity extends Activity {
     }
     if (suLoginDa == 0) { suLoginDa = ora; return; }
     if (rientroInviato > 0) {                       // LOGIN premuto: dopo 20 s ancora sulla pagina di login = non riuscito
-      if (ora - rientroInviato < 20000) return;
+      if (ora - rientroInviato < 20000) {             // nel frattempo preme Conferma sul riquadro che compare dopo LOGIN (crediti)
+        if (ora - ultimoConferma >= 1000) { ultimoConferma = ora; web.evaluateJavascript(Rientro.CONFERMA, null); }
+        return;
+      }
       rientroInviato = 0;
       rientroFallito("dopo LOGIN la pagina e ancora quella di accesso (utente o password sbagliati?)");
       return;
     }
     if (ora - suLoginDa < 10000 || rientroFermo) return;
+    if (ora - ultimoConferma >= 1000) { ultimoConferma = ora; web.evaluateJavascript(Rientro.CONFERMA, null); } // riquadro gia aperto
     if (!Rientro.impostato(prefs)) {
       if (!rientroAvvisato) { rientroAvvisato = true; allarmeRientro("ROBOT FUORI DAL BACKOFFICE: utente e password per il rientro non impostati (⚙ sul robot)."); }
       return;
