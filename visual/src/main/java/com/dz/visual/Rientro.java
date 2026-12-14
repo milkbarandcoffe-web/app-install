@@ -63,6 +63,13 @@ final class Rientro {
       + org.json.JSONObject.quote(u) + "," + org.json.JSONObject.quote(pw) + ")";
   }
 
+  // Riquadro della pagina (es. "Attenzione - Sono ancora disponibili 0 crediti", visto 14/12 dopo LOGIN): preme Conferma/OK/Chiudi
+  // dentro un dialogo visibile. Risposta "true" se ha premuto qualcosa.
+  static final String CONFERMA = "(function(){function vis(e){var r=e.getBoundingClientRect();return r.width>0&&r.height>0;}"
+    + "var b=[].slice.call(document.querySelectorAll('button,a.btn,input[type=button]')).filter(vis).filter(function(x){"
+    + "return x.closest('.modal,[role=dialog],.swal2-popup,.sweet-alert')&&/^\\s*(conferma|ok|chiudi)\\s*$/i.test(x.textContent||x.value||'');})[0];"
+    + "if(b){b.click();return true;}return false;})()";
+
   // ---------- cifratura (portachiavi di Android, AES-GCM) ----------
   private static SecretKey chiave() throws Exception {
     KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
