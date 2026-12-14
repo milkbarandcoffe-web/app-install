@@ -340,6 +340,55 @@ public class BrowserActivity extends Activity {
     if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on); }
   }
 
+  // ---------- server di stampa (14/12/2026, richiesta utente: "il robot deve fare da server di stampa al posto del PC") ----------
+  // Solo nel robot: ogni 10 s chiede al ponte le comande della Preconti Bar (PRINT-X, via ROBOT-X 0.3.5 cmd "stampe"), le manda
+  // alla stampante in rete (Stampa.java) e rimanda l'esito (cmd "stampa_esito"). Ponte vecchio senza "stampe" = si riprova fra 30 min.
+  final ExecutorService stampaPonte = Executors.newSingleThreadExecutor(), stampaRete = Executors.newSingleThreadExecutor();
+  long ultimeStampe = 0, stampeDopo = 0;
+  boolean stampando = false;
+
+  void giroStampe() {
+    if (!robot() || stampando) return;
+    long ora = SystemClock.uptimeMillis();
+    if (ora - ultimeStampe < 10000 || ora < stampeDopo) return;
+    ultimeStampe = ora;
+    stampando = true;
+    manda(new JSONObject(), "stampe", r -> {
+      JSONArray a = r != null && r.optBoolean("ok") ? r.optJSONArray("jobs") : null;
+      if (r != null && !r.optBoolean("ok")) {
+        String m = r.optString("msg");
+        if (m.contains("non previsto")) stampeDopo = SystemClock.uptimeMillis() + 30 * 60 * 1000L;
+        else segnale("stampe: " + m, false);
+      }
+      if (a == null || a.length() == 0) { stampando = false; return; }
+      if (stampaRete.isShutdown()) { stampando = false; return; }
+      stampaRete.execute(() -> {
+        int fatte = 0;
+        String ultimoErrore = "";
+        for (int i = 0; i < a.length(); i++) {
+          JSONObject j = a.optJSONObject(i);
+          if (j == null) continue;
+          boolean ok;
+          String msg = "";
+          try { Stampa.comanda(j); ok = true; fatte++; } catch (Exception e) { ok = false; msg = String.valueOf(e.getMessage()); ultimoErrore = msg; }
+          try {
+            JSONObject es = new JSONObject();
+            es.put("id", j.optString("id"));
+            es.put("ok", ok);
+            es.put("msg", ok ? "stampata dal robot" : msg);
+            manda(es, "stampa_esito", null, stampaPonte);
+          } catch (Exception e) { }
+        }
+        final int n = fatte; final String err = ultimoErrore;
+        h.post(() -> {
+          stampando = false;
+          if (!err.isEmpty()) { segnale("stampa NON riuscita: " + err, false); erroreVisibile("Stampa non riuscita: " + err); }
+          else segnale(n + (n == 1 ? " comanda stampata" : " comande stampate"), true);
+        });
+      });
+    }, stampaPonte);
+  }
+
   // ---------- rientro da solo nel backoffice (14/12/2026, vedi Rientro.java) ----------
   long suLoginDa = 0, rientroInviato = 0, ultimoConferma = 0;
   int rientroFalliti = 0;
@@ -536,6 +585,8 @@ public class BrowserActivity extends Activity {
     rete.shutdown(); // gli esiti gia in coda partono ancora
     reteStato.shutdownNow();
     retePagina.shutdownNow();
+    stampaPonte.shutdown();
+    stampaRete.shutdown();
     super.onDestroy();
   }
 
@@ -603,6 +654,7 @@ public class BrowserActivity extends Activity {
 
   void passo() {
     if (!condividi) return;
+    giroStampe();
     long ora = SystemClock.uptimeMillis();
     if (robot() && ora - ultimoBattito >= BATTITO_MS) { ultimoBattito = ora; statoDaMandare = true; } // battito del robot
     if (!eseguo && (statoDaMandare || ora - ultimoControllo >= CONTROLLO_MS)) {
@@ -932,7 +984,7 @@ public class BrowserActivity extends Activity {
           condividi(false);
           avviso("PIN non valido: correggilo nelle impostazioni di VISUAL ROBOT.");
         }
-        if (rr != null && !rr.optBoolean("ok") && condividi) { erroreVisibile(cmd + ": " + rr.optString("msg")); segnale(cmd + ": " + rr.optString("msg"), false); }
+        if (rr != null && !rr.optBoolean("ok") && condividi && !cmd.startsWith("stamp")) { erroreVisibile(cmd + ": " + rr.optString("msg")); segnale(cmd + ": " + rr.optString("msg"), false); }
         if (fatto != null) fatto.fatto(rr);
       });
     });
