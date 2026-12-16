@@ -345,7 +345,7 @@ public class BrowserActivity extends Activity {
   // alla stampante in rete (Stampa.java) e rimanda l'esito (cmd "stampa_esito"). Ponte vecchio senza "stampe" = si riprova fra 30 min.
   final ExecutorService stampaPonte = Executors.newSingleThreadExecutor(), stampaRete = Executors.newSingleThreadExecutor();
   long ultimeStampe = 0, stampeDopo = 0;
-  boolean stampando = false;
+  boolean stampando = false, stampeKo = false;
 
   void giroStampe() {
     if (!robot() || stampando) return;
@@ -358,8 +358,8 @@ public class BrowserActivity extends Activity {
       if (r != null && !r.optBoolean("ok")) {
         String m = r.optString("msg");
         if (m.contains("non previsto")) stampeDopo = SystemClock.uptimeMillis() + 30 * 60 * 1000L;
-        else segnale("stampe: " + m, false);
-      }
+        else { stampeKo = true; segnale("stampe: " + m + " (riprovo fra 10 s)", false); }
+      } else if (r != null && stampeKo) { stampeKo = false; segnale("stampe di nuovo OK", true); }  // 14/12: il tasto non resta arancione
       if (a == null || a.length() == 0) { stampando = false; return; }
       if (stampaRete.isShutdown()) { stampando = false; return; }
       stampaRete.execute(() -> {
