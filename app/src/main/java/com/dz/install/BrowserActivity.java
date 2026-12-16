@@ -780,6 +780,20 @@ public class BrowserActivity extends Activity {
       case "shot":
         fine(c, true, "");
         return;
+      // 16/12/2026 (richiesta Daniel: "accendere o spegnere lo schermo, cosi facciamo delle prove"), dal visualizzatore in PIENISSIMO-X.
+      // TESTO acceso = schermo sempre acceso con luce al minimo (come ⚙); spento = il telefono lo spegne col suo tempo di standby
+      // (spegnerlo subito si puo solo con l'app proprietaria del dispositivo). Vale anche dopo un riavvio (stessa scelta di ⚙).
+      case "schermo": {
+        String t = testo.trim().toLowerCase();
+        boolean on;
+        if (t.equals("acceso") || t.equals("on") || t.equals("si")) on = true;
+        else if (t.equals("spento") || t.equals("off") || t.equals("no")) on = false;
+        else { fine(c, false, "schermo: TESTO acceso o spento"); return; }
+        prefs.edit().putBoolean("schermo", on).apply();
+        schermo();
+        fine(c, true, on ? "schermo sempre acceso (luce al minimo)" : "schermo libero: si spegne col tempo di standby del telefono");
+        return;
+      }
       case "zoom": {
         String t = testo.trim();
         if (t.equalsIgnoreCase("desktop") || t.equalsIgnoreCase("pc") || t.equalsIgnoreCase("telefono")) {
