@@ -331,6 +331,89 @@ public class BrowserActivity extends Activity {
     if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on); }
   }
 
+  // ---------- allarme (16/12/2026, richiesta Daniel) ----------
+  // Suona sul canale SVEGLIA (USAGE_ALARM, volume sveglia al massimo): suona anche col telefono in silenzioso.
+  // Automatico (si puo spegnere con "allarme auto-no"): il robot non riesce a parlare col ponte da 10 minuti (rete, login Google,
+  // ponte fermo), oppure il ponte manda "allarme" nella risposta ai comandi (errori ripetuti, ROBOT-X 0.4.7).
+  // Si spegne: toccando lo schermo rosso, col comando "allarme spento", o da solo quando il ponte torna a rispondere
+  // (solo se era partito perche il ponte non rispondeva).
+  static final long ALLARME_SENZA_PONTE_MS = 10 * 60 * 1000L;
+  long ultimoPonteOk = SystemClock.uptimeMillis();
+  boolean allarmeSuona = false, allarmeDaPonte = false, allarmeZittito = false;
+  android.media.Ringtone suono;
+  TextView velo;
+  void pontoOk() {
+    ultimoPonteOk = SystemClock.uptimeMillis();
+    allarmeZittito = false;
+    if (allarmeSuona && allarmeDaPonte) allarme(false, "", false);
+  }
+  void controllaAllarme() {
+    if (!robot() || !condividi || allarmeSuona || allarmeZittito || !prefs.getBoolean("allarmeAuto", true)) return;
+    if (SystemClock.uptimeMillis() - ultimoPonteOk > ALLARME_SENZA_PONTE_MS) {
+      allarme(true, "Il robot non parla col ponte da 10 minuti (rete o accesso Google).", false);
+      allarmeDaPonte = true;
+    }
+  }
+  void allarme(boolean on, String perche, boolean aMano) {
+    if (on) {
+      allarmeDaPonte = false;
+      if (velo == null) {
+        velo = new TextView(this);
+        velo.setBackgroundColor(0xEED50000);
+        velo.setTextColor(Color.WHITE);
+        velo.setTextSize(26);
+        velo.setTypeface(Typeface.DEFAULT_BOLD);
+        velo.setGravity(Gravity.CENTER);
+        velo.setPadding(40, 40, 40, 40);
+        velo.setOnClickListener(v -> { allarmeZittito = true; allarme(false, "", true); });
+        addContentView(velo, new FrameLayout.LayoutParams(-1, -1));
+      }
+      velo.setText("ALLARME ROBOT\n\n" + perche + "\n\nTocca per spegnere");
+      velo.setVisibility(View.VISIBLE);
+      velo.bringToFront();
+      if (!allarmeSuona) {
+        try {
+          android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+          am.setStreamVolume(android.media.AudioManager.STREAM_ALARM, am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM), 0);
+        } catch (Exception e) { }
+        try {
+          Uri u = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM);
+          if (u == null) u = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE);
+          suono = android.media.RingtoneManager.getRingtone(this, u);
+          if (suono != null) {
+            suono.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            if (Build.VERSION.SDK_INT >= 28) suono.setLooping(true);
+            suono.play();
+          }
+        } catch (Exception e) { }
+        try {
+          PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+          @SuppressWarnings("deprecation")
+          PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "dzinstall:allarme");
+          wl.acquire(10000);
+        } catch (Exception e) { }
+      }
+      allarmeSuona = true;
+    } else {
+      try { if (suono != null) suono.stop(); } catch (Exception e) { }
+      suono = null;
+      if (velo != null) velo.setVisibility(View.GONE);
+      allarmeSuona = false;
+      allarmeDaPonte = false;
+    }
+  }
+  String volume(boolean audio) {
+    android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+    int[] canali = {android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.STREAM_NOTIFICATION, android.media.AudioManager.STREAM_RING};
+    StringBuilder no = new StringBuilder();
+    for (int k : canali) {
+      try { am.setStreamVolume(k, audio ? Math.max(1, am.getStreamMaxVolume(k) * 6 / 10) : 0, 0); }
+      catch (Exception e) { no.append(k == android.media.AudioManager.STREAM_RING ? " suoneria" : k == android.media.AudioManager.STREAM_NOTIFICATION ? " notifiche" : " multimedia"); }
+    }
+    return (audio ? "audio acceso" : "muto") + (no.length() > 0 ? " (non cambiati:" + no + ", serve il permesso Non disturbare)" : "");
+  }
+
   // ---------- server di stampa (14/12/2026, richiesta utente: "il robot deve fare da server di stampa al posto del PC") ----------
   // Solo nel robot: ogni 10 s chiede al ponte le comande della Preconti Bar (PRINT-X, via ROBOT-X 0.3.5 cmd "stampe"), le manda
   // alla stampante in rete (Stampa.java) e rimanda l'esito (cmd "stampa_esito"). Ponte vecchio senza "stampe" = si riprova fra 30 min.
@@ -638,6 +721,7 @@ public class BrowserActivity extends Activity {
     @Override
     public void run() {
       try { controllaRientro(); } catch (Exception e) { }
+      try { controllaAllarme(); } catch (Exception e) { }
       try { passo(); } catch (Exception e) { /* il giro non si ferma */ }
       h.postDelayed(this, 500);
     }
@@ -661,6 +745,8 @@ public class BrowserActivity extends Activity {
       manda(new JSONObject(), "comandi", r -> {
         chiedo = false;
         if (!condividi || r == null || !r.optBoolean("ok")) return;
+        String al = r.optString("allarme", "");
+        if (!al.isEmpty() && prefs.getBoolean("allarmeAuto", true)) allarme(true, al, false);
         JSONArray a = r.optJSONArray("comandi");
         JSONArray p = r.optJSONArray("pausa");
         if (p != null && p.length() == 2) { pausaMin = Math.max(0, p.optDouble(0, 0)); pausaMax = Math.max(pausaMin, p.optDouble(1, 0)); }
@@ -783,6 +869,22 @@ public class BrowserActivity extends Activity {
       // 16/12/2026 (richiesta Daniel: "accendere o spegnere lo schermo, cosi facciamo delle prove"), dal visualizzatore in PIENISSIMO-X.
       // TESTO acceso = schermo sempre acceso con luce al minimo (come ⚙); spento = il telefono lo spegne col suo tempo di standby
       // (spegnerlo subito si puo solo con l'app proprietaria del dispositivo). Vale anche dopo un riavvio (stessa scelta di ⚙).
+      // 16/12/2026 (Daniel: "se si bloccasse qualcosa, iniziasse a suonare tipo un allarme"; telefono tenuto in muto per le notifiche).
+      // allarme TESTO suona | spento | auto-si | auto-no ; volume TESTO muto | audio (multimedia e notifiche, non la sveglia).
+      case "allarme": {
+        String t = testo.trim().toLowerCase();
+        if (t.equals("suona") || t.equals("on")) { allarme(true, "Allarme suonato da Daniel", true); fine(c, true, "allarme acceso"); }
+        else if (t.equals("spento") || t.equals("off")) { allarme(false, "", true); fine(c, true, "allarme spento"); }
+        else if (t.equals("auto-si") || t.equals("auto-no")) { prefs.edit().putBoolean("allarmeAuto", t.equals("auto-si")).apply(); fine(c, true, "allarme automatico " + (t.equals("auto-si") ? "acceso" : "spento")); }
+        else fine(c, false, "allarme: TESTO suona, spento, auto-si o auto-no");
+        return;
+      }
+      case "volume": {
+        String t = testo.trim().toLowerCase();
+        if (!t.equals("muto") && !t.equals("audio")) { fine(c, false, "volume: TESTO muto o audio"); return; }
+        fine(c, true, volume(t.equals("audio")));
+        return;
+      }
       case "schermo": {
         String t = testo.trim().toLowerCase();
         boolean on;
@@ -975,6 +1077,7 @@ public class BrowserActivity extends Activity {
       }
       final JSONObject rr = r;
       h.post(() -> {
+        if (rr != null && rr.optBoolean("ok")) pontoOk();
         if (rr != null && !rr.optBoolean("ok") && "PIN non valido".equals(rr.optString("msg")) && condividi) {
           condividi(false);
           avviso("PIN non valido: riapri il browser dalla pagina dell'app MAGICBROWSER-X.");
