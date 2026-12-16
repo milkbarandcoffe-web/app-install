@@ -928,6 +928,15 @@ public class BrowserActivity extends Activity {
         else { fine(c, false, "schermo: TESTO acceso o spento"); return; }
         prefs.edit().putBoolean("schermo", on).apply();
         schermo();
+        // 16/12/2026 (Daniel: "schermo acceso non funziona"): i flag non riaccendono uno schermo gia spento: lo si sveglia con un wake lock.
+        if (on) {
+          try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            @SuppressWarnings("deprecation")
+            PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "dzinstall:schermo");
+            wl.acquire(5000);
+          } catch (Exception e) { }
+        }
         fine(c, true, on ? "schermo sempre acceso (luce al minimo)" : "schermo libero: si spegne col tempo di standby del telefono");
         return;
       }
