@@ -264,6 +264,7 @@ public class BrowserActivity extends Activity {
       (prefs.getBoolean("schermo", true) ? "✓ Schermo sempre acceso, luce al minimo (tocca per spegnere)" : "○ Schermo sempre acceso, luce al minimo (tocca per accendere)"),
       (Rientro.impostato(prefs) ? (rientroFermo ? "✗ Rientro backoffice FERMO (2 tentativi falliti): tocca per correggere" : "✓ Rientro da solo nel backoffice (tocca per cambiare)")
         : "✗ Rientro da solo nel backoffice: tocca e scrivi utente e password"),
+      "♪ Suono allarme: " + nomeSuono() + " (tocca per cambiare)",
       "Esci dalla modalita robot"
     };
     new AlertDialog.Builder(this)
@@ -286,7 +287,8 @@ public class BrowserActivity extends Activity {
             }
           } else if (i == 4) { prefs.edit().putBoolean("schermo", !prefs.getBoolean("schermo", true)).apply(); schermo(); pannelloRobot(); }
           else if (i == 5) impostaRientro();
-          else if (i == 6) esciRobot();
+          else if (i == 6) scegliSuono();
+          else if (i == 7) esciRobot();
         } catch (Exception e) { avviso("Non riesco ad aprire questa impostazione: " + e.getMessage()); }
       })
       .setNegativeButton("Chiudi", null)
@@ -377,7 +379,7 @@ public class BrowserActivity extends Activity {
           am.setStreamVolume(android.media.AudioManager.STREAM_ALARM, am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM), 0);
         } catch (Exception e) { }
         try {
-          Uri u = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM);
+          Uri u = suonoAllarme();
           if (u == null) u = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE);
           suono = android.media.RingtoneManager.getRingtone(this, u);
           if (suono != null) {
@@ -403,6 +405,39 @@ public class BrowserActivity extends Activity {
       allarmeDaPonte = false;
     }
   }
+  // 16/12/2026 (Daniel: "aggiungi anche suono allarme"): suono scelto dal tasto ⚙ (selettore suoni di Android), salvato in prefs.
+  static final int SCELTA_SUONO = 71;
+  Uri suonoAllarme() {
+    String x = prefs.getString("suonoAllarme", "");
+    if (!x.isEmpty()) return Uri.parse(x);
+    Uri u = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM);
+    return u != null ? u : android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE);
+  }
+  String nomeSuono() {
+    try {
+      android.media.Ringtone r = android.media.RingtoneManager.getRingtone(this, suonoAllarme());
+      return r != null ? r.getTitle(this) : "predefinito";
+    } catch (Exception e) { return "predefinito"; }
+  }
+  void scegliSuono() {
+    Intent i = new Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER);
+    i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALARM | android.media.RingtoneManager.TYPE_RINGTONE);
+    i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Suono allarme del robot");
+    i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false);
+    i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true);
+    i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, suonoAllarme());
+    startActivityForResult(i, SCELTA_SUONO);
+  }
+  @Override
+  protected void onActivityResult(int req, int res, Intent data) {
+    super.onActivityResult(req, res, data);
+    if (req != SCELTA_SUONO || res != RESULT_OK || data == null) return;
+    Uri u = data.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+    prefs.edit().putString("suonoAllarme", u == null ? "" : u.toString()).apply();
+    avviso("Suono allarme: " + nomeSuono());
+    pannelloRobot();
+  }
+
   String volume(boolean audio) {
     android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
     int[] canali = {android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.STREAM_NOTIFICATION, android.media.AudioManager.STREAM_RING};
