@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="robot_b_nome">ROBOT B (guardiano del robot)</string>
+  <string name="robot_b_descr">Solo per il telefono ROBOT-X: fa vedere lo schermo e fa toccare il robot dalla pagina ROBOT di PIENISSIMO-X anche quando il browser del robot è bloccato, lo riavvia e installa da solo gli aggiornamenti di APPINSTALL-X. Non legge password e non manda niente fuori dal ponte del robot.</string>
+</resources>

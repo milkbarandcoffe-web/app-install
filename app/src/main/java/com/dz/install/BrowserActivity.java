@@ -266,6 +266,8 @@ public class BrowserActivity extends Activity {
       (Rientro.impostato(prefs) ? (rientroFermo ? "✗ Rientro backoffice FERMO (2 tentativi falliti): tocca per correggere" : "✓ Rientro da solo nel backoffice (tocca per cambiare)")
         : "✗ Rientro da solo nel backoffice: tocca e scrivi utente e password"),
       "♪ Suono allarme: " + nomeSuono() + " (tocca per cambiare)",
+      // 17/12/2026: robot B (Guardiano.java), da accendere una volta in Accessibilita
+      (Guardiano.attivo != null ? "✓ Robot B acceso (foto e tocchi anche col browser bloccato)" : "✗ Robot B spento: tocca, poi APPINSTALL-X ROBOT B > attiva"),
       "Esci dalla modalita robot"
     };
     new AlertDialog.Builder(this)
@@ -289,7 +291,8 @@ public class BrowserActivity extends Activity {
           } else if (i == 4) { prefs.edit().putBoolean("schermo", !prefs.getBoolean("schermo", true)).apply(); schermo(); pannelloRobot(); }
           else if (i == 5) impostaRientro();
           else if (i == 6) scegliSuono();
-          else if (i == 7) esciRobot();
+          else if (i == 7) startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+          else if (i == 8) esciRobot();
         } catch (Exception e) { avviso("Non riesco ad aprire questa impostazione: " + e.getMessage()); }
       })
       .setNegativeButton("Chiudi", null)
