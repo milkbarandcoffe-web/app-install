@@ -233,6 +233,9 @@ public class BrowserActivity extends Activity {
 
   // ---------- modalita ROBOT ----------
   boolean robot() { return prefs.getBoolean("robot", false); }
+  static String idTelefono(android.content.Context c) {
+    try { String a = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ANDROID_ID); return a == null ? "" : a; } catch (Exception e) { return ""; }
+  }
 
   // All'apertura: CONDIVIDI acceso da solo; la prima volta (o se manca qualcosa) la configurazione del telefono.
   void avviaRobot() {
@@ -781,7 +784,9 @@ public class BrowserActivity extends Activity {
       mandaStato(forza, "");
     }
     long ogni = ora - ultimoComando > LENTO_DOPO_MS ? COMANDI_LENTO_MS : COMANDI_MS;
-    if (!eseguo && !chiedo && coda.isEmpty() && rientroInviato == 0 && ora - ultimiComandi >= ogni) { // durante il rientro niente comandi nuovi
+    // 17/12/2026 (lavori OX85r3/OX69 "persi"): con CONDIVIDI spento niente richiesta di comandi. Prima il ponte li segnava IN CORSO
+    // e qui la risposta si buttava via (sotto: if (!condividi) return): il lavoro restava preso da nessuno per 10 minuti.
+    if (condividi && !eseguo && !chiedo && coda.isEmpty() && rientroInviato == 0 && ora - ultimiComandi >= ogni) { // durante il rientro niente comandi nuovi
       ultimiComandi = ora;
       chiedo = true;
       manda(new JSONObject(), "comandi", r -> {
@@ -1119,6 +1124,10 @@ public class BrowserActivity extends Activity {
       try {
         corpo.put("k", k);
         corpo.put("cmd", cmd);
+        // 17/12/2026: chi chiama. ROBOT-X da i lavori solo al telefono robot registrato (IMPOSTAZIONI ROBOT_DEV) con CONDIVIDI acceso.
+        corpo.put("robot", robot());
+        corpo.put("condividi", condividi);
+        corpo.put("dev", idTelefono(this));
         byte[] dati = corpo.toString().getBytes(StandardCharsets.UTF_8);
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         biscotti(c, url);
