@@ -1,5 +1,5 @@
-// MAGICBROWSER-X - pagina.js (0.8.5, 12/12/2026: comando pulisci) (0.8.4, 12/12/2026: click N con TESTO "semplice" o "tocco") (0.8.3, 11/12/2026: clic per testo, vedi perTesto) (0.8.2, 10/12/2026): nelle intestazioni un token senza date esce "(nascosto, senza data, N caratteri)";
-//   la risposta di rete comincia con "[pagina 0.8.5]" per sapere che versione gira sul telefono.
+// MAGICBROWSER-X - pagina.js (0.8.7, 13/12/2026: clic per testo preferisce l'elemento non coperto, es. il Conferma del 2° dialogo) (0.8.6, 13/12/2026: comando tocca x,y e type nel campo attivo, per VISUAL ROBOT) (0.8.5, 12/12/2026: comando pulisci) (0.8.4, 12/12/2026: click N con TESTO "semplice" o "tocco") (0.8.3, 11/12/2026: clic per testo, vedi perTesto) (0.8.2, 10/12/2026): nelle intestazioni un token senza date esce "(nascosto, senza data, N caratteri)";
+//   la risposta di rete comincia con "[pagina 0.8.7]" per sapere che versione gira sul telefono.
 // 0.8.1 ( 10/12/2026, richiesta utente: sapere quanto dura la sessione del back office):
 //   un token JWT nascosto esce come "(nascosto, creato GG/MM/AAAA hh:mm, scade GG/MM/AAAA hh:mm)": solo le date, mai il token.
 // 0.8, 10/12/2026, richiesta utente: vedere le richieste che la pagina manda al server, per rifarle da un trigger Google):
@@ -120,13 +120,13 @@
   // ESITO del comando rete: righe leggibili, al massimo ~20000 caratteri (le piu recenti restano).
   function rete(testo) {
     if (/^svuota/i.test(String(testo || '').trim())) { var n0 = RETE.length; RETE.length = 0; return 'svuotato (' + n0 + ' richieste)'; }
-    if (!RETE.length) return '[pagina 0.8.5] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
+    if (!RETE.length) return '[pagina 0.8.7] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
     var righe = RETE.map(function (x, i) {
       return '#' + (i + 1) + ' ' + x.ora + ' ' + x.tipo + ' ' + x.metodo + ' ' + x.url + ' -> ' + (x.codice == null ? '(in corso)' : x.codice) +
         '\n  intestazioni: ' + JSON.stringify(x.intest) + '\n  invio: ' + (x.invio || '(vuoto)') + '\n  risposta: ' + (x.risposta == null ? '(non arrivata)' : x.risposta || '(vuota)');
     });
-    var out = '[pagina 0.8.5]\n' + righe.join('\n');
-    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.5] (piu vecchie tolte)\n' + righe.join('\n'); }
+    var out = '[pagina 0.8.7]\n' + righe.join('\n');
+    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.7] (piu vecchie tolte)\n' + righe.join('\n'); }
     return out.slice(0, 20000);
   }
   // Attesa automatica: ora dell'ultima modifica della pagina (nodi e testi; gli attributi no, cambiano di continuo con le animazioni).
@@ -178,7 +178,7 @@
     ELEM = gia.concat(testi).slice(0, 300);
     var a = document.activeElement;
     return {
-      url: location.href, titolo: document.title,
+      url: location.href, titolo: document.title, vw: innerWidth, vh: innerHeight,
       pw: !!(a && a.type === 'password'),
       elementi: ELEM.map(function (e, i) {
         var r = e.getBoundingClientRect(), pw = e.type === 'password';
@@ -254,6 +254,15 @@
     if (c && c !== x && norm(c.innerText || c.value || c.getAttribute('aria-label')).indexOf(t) < 0) c = null;
     return c;
   }
+  // 0.8.7: l'elemento e in primo piano (non coperto da un dialogo o da uno sfondo scuro)? Si guarda il punto centrale.
+  function sopra(x, r) {
+    try {
+      var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      if (cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight) return true; // fuori schermo: non si sa, conta come prima
+      var p = document.elementFromPoint(cx, cy);
+      return !!p && (p === x || x.contains(p) || p.contains(x));
+    } catch (e) { return true; }
+  }
   function perTesto(testo, perClic) {
     var t = norm(testo), best = null, bk = null, w = innerWidth || document.documentElement.clientWidth;
     [].forEach.call(document.querySelectorAll('body *'), function (x) {
@@ -261,9 +270,9 @@
       var tx = norm(x.innerText || x.value || x.getAttribute('aria-label'));
       if (tx.indexOf(t) < 0 || !visibile(x)) return;
       var r = x.getBoundingClientRect(), c = contenitore(x, t);
-      var k = [r.right > 0 && r.left < w ? 0 : 1, tx === t ? 0 : 1, c || getComputedStyle(x).cursor === 'pointer' ? 0 : 1, r.width * r.height];
-      for (var i = 0; bk && i < 4 && k[i] === bk[i]; i++);
-      if (!bk || (i < 4 && k[i] < bk[i])) { bk = k; best = x; }
+      var k = [r.right > 0 && r.left < w ? 0 : 1, sopra(x, r) ? 0 : 1, tx === t ? 0 : 1, c || getComputedStyle(x).cursor === 'pointer' ? 0 : 1, r.width * r.height];
+      for (var i = 0; bk && i < 5 && k[i] === bk[i]; i++);
+      if (!bk || (i < 5 && k[i] < bk[i])) { bk = k; best = x; }
     });
     if (!best) throw new Error('Testo "' + testo + '" non trovato nella pagina.');
     return perClic ? (contenitore(best, t) || best) : best;
@@ -291,7 +300,6 @@
   }
   // Scala della pagina (tasti − e + di APPINSTALL-X = CSS zoom su html): il velo resta a grandezza normale e il laser al posto giusto.
   function zz() { var z = parseFloat(getComputedStyle(document.documentElement).zoom); return z > 0 ? z : 1; }
-  var TELEFONO = /Android/i.test(navigator.userAgent);
   function togliVelo() { if (VELO && VELO.parentNode) VELO.parentNode.removeChild(VELO); VELO = null; }
   // Riquadro con il messaggio di Claude. sec > 0: sparisce da solo; altrimenti resta finche Daniel tocca OK. chat: tasto per tornare in chat.
   function velo(t, sec, chat) {
@@ -310,8 +318,6 @@
     var ok = document.createElement('button'); ok.textContent = 'OK'; ok.onclick = togliVelo; tb.appendChild(ok);
     b.appendChild(tt); b.appendChild(tx); b.appendChild(tb); v.appendChild(b);
     v.style.zoom = String(1 / zz());
-    // PC (0.7.2, 07/12/2026: la finestra puo finire sotto la barra delle applicazioni di Windows): riquadro in alto. Telefono: in basso.
-    if (!TELEFONO) { v.style.top = '12px'; v.style.bottom = 'auto'; }
     document.documentElement.appendChild(v); VELO = v;
     if (sec > 0) setTimeout(function () { if (VELO === v) togliVelo(); }, sec * 1000);
   }
@@ -327,8 +333,8 @@
       if (LASER !== l) return;
       if (Date.now() > fine || !document.contains(e)) { if (l.parentNode) l.parentNode.removeChild(l); LASER = null; return; }
       var r = rett(e), z = zz();
-      // il riquadro del messaggio si sposta dalla parte opposta al laser, cosi non lo copre (PC: in alto, salvo laser in alto)
-      if (VELO) { var giu = TELEFONO ? r.bottom > innerHeight * 0.55 : r.top > innerHeight * 0.35; VELO.style.top = giu ? '12px' : 'auto'; VELO.style.bottom = giu ? 'auto' : '12px'; }
+      // il riquadro del messaggio sta in basso; se il laser e in basso va in alto, cosi non lo copre
+      if (VELO) { var giu = r.bottom > innerHeight * 0.55; VELO.style.top = giu ? '12px' : 'auto'; VELO.style.bottom = giu ? 'auto' : '12px'; }
       l.style.zoom = String(1 / z); // rett() e gia in pixel dello schermo
       l.style.left = (r.left - 6) + 'px'; l.style.top = (r.top - 6) + 'px'; l.style.width = (r.width + 12) + 'px'; l.style.height = (r.height + 12) + 'px';
       requestAnimationFrame(segui);
@@ -347,6 +353,27 @@
       }
       if (n === '' || n === undefined) n = null;
       if (n != null && !/^\d+$/.test(String(n).trim())) { nome = String(n).trim(); n = null; }
+      // 0.8.6 (VISUAL ROBOT, Daniel 13/12): tocca = tocco libero nel punto TESTO "fx,fy" (frazioni della finestra 0-1, dalla foto).
+      if (c.cmd === 'tocca') {
+        var m = /^\s*([\d.]+)\s*[,;]\s*([\d.]+)\s*$/.exec(testo);
+        if (!m) throw new Error('tocca: TESTO = "x,y" (frazioni 0-1 della finestra).');
+        var px = Math.max(0, Math.min(1, +m[1])) * innerWidth, py = Math.max(0, Math.min(1, +m[2])) * innerHeight, t = document.elementFromPoint(px, py);
+        if (!t) throw new Error('tocca: niente in quel punto.');
+        var o = { bubbles: true, cancelable: true, view: window, button: 0, buttons: 1, clientX: px, clientY: py }, P = window.PointerEvent || MouseEvent;
+        t.dispatchEvent(new P('pointerdown', Object.assign({ pointerType: 'touch', isPrimary: true }, o))); t.dispatchEvent(new MouseEvent('mousedown', o));
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) t.focus();
+        o.buttons = 0;
+        t.dispatchEvent(new P('pointerup', Object.assign({ pointerType: 'touch', isPrimary: true }, o))); t.dispatchEvent(new MouseEvent('mouseup', o));
+        if (document.contains(t)) t.click();
+        ULTIMA = Date.now();
+        return { ok: true, msg: t.tagName.toLowerCase() + ' ' + String(t.innerText || t.value || t.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 40) };
+      }
+      // 0.8.6: type senza N e senza "Nome ::" = scrive nel campo attivo (quello toccato prima)
+      if (c.cmd === 'type' && n == null && nome == null && testo.indexOf('::') < 0) {
+        var at = document.activeElement;
+        if (!at || !(/^(INPUT|TEXTAREA)$/.test(at.tagName) || at.isContentEditable)) throw new Error('type: nessun campo attivo (tocca prima il campo).');
+        e = at;
+      }
       if (c.cmd === 'type' && n == null && nome == null && testo.indexOf('::') > 0) { nome = testo.slice(0, testo.indexOf('::')).trim(); testo = testo.slice(testo.indexOf('::') + 2).trim(); }
       if (n != null) {
         e = ELEM[+n];
