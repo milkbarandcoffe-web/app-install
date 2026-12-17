@@ -109,6 +109,7 @@ public class Guardiano extends AccessibilityService {
       corpo.put("apk", versione(this));
       corpo.put("sdk", Build.VERSION.SDK_INT);
       corpo.put("modello", Build.MANUFACTURER + " " + Build.MODEL);
+      corpo.put("dev", BrowserActivity.idTelefono(this));
       corpo.put("foto_ok", Build.VERSION.SDK_INT >= 30);
       BrowserActivity b = BrowserActivity.attiva;
       corpo.put("browser", b == null ? "chiuso" : b.eseguo ? "lavora" : "libero");
