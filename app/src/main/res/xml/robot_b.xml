@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ROBOT B (Guardiano.java): foto dello schermo, tocchi, conferma dell'aggiornamento nell'installatore di Android -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+  android:description="@string/robot_b_descr"
+  android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+  android:accessibilityFeedbackType="feedbackGeneric"
+  android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
+  android:canPerformGestures="true"
+  android:canRetrieveWindowContent="true"
+  android:canTakeScreenshot="true"
+  android:notificationTimeout="300" />

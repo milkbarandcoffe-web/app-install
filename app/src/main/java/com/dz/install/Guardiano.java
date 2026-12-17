@@ -1,0 +1,361 @@
+// ROBOT B (guardiano di ROBOT-X) dentro APPINSTALL-X - idea e sviluppo by Daniel Zavan
+// 17/12/2026 (richiesta utente: "il visualizzatore deve essere una cosa non interna al robot, in modo che io col visualizzatore
+// potrei sbloccare, premere qualcosa"; "anche il robot B deve aggiornarsi da solo, nel telefono del robot non devo piu andarci").
+// Il 16/12 alle 23:21 il browser del robot si e appeso: non chiedeva piu comandi e il visualizzatore (che passa dai comandi del
+// browser) non poteva fare niente. Il robot B e un servizio di accessibilita di Android: lo tiene in vita Android stesso (anche
+// se il browser si blocca o l'app va in crash, Android lo riavvia), e ha la sua strada verso il ponte (cmd "guardia"):
+//   - foto dello SCHERMO INTERO (takeScreenshot, Android 11+): nessuna finestra di consenso, al contrario di AnyDesk;
+//   - tocchi / scorri / indietro / home / scrivi su qualsiasi app (dispatchGesture, azioni globali);
+//   - RIAVVIA BROWSER (chiude e riapre il browser del robot), RIAVVIA APP (chiude tutto il processo: Android riaccende il
+//     robot B e lui riapre il browser);
+//   - browser del robot chiuso da piu di 2 minuti in modalita robot: lo riapre da solo;
+//   - aggiornamento dell'APK da solo (Aggiornamento.java): controlla ogni 3 ore, installa quando il browser e libero; se
+//     Android chiede la conferma, il robot B preme da solo "Aggiorna/Installa" nella finestra di installazione (solo in quei
+//     2 minuti e solo nell'installatore di pacchetti).
+// Ogni giro manda al ponte: vivo, versione APK, Android, accessibilita accesa. Se il ponte non ha notizie (accessibilita spenta
+// da Samsung, telefono spento) lo dicono la pagina ROBOT di PIENISSIMO-X e il Telegram di Claude-X.
+// Si accende UNA volta a mano: Impostazioni > Accessibilita > App installate > APPINSTALL-X ROBOT B > attiva
+// (Android 13+: prima Info app > ⋮ > "Consenti impostazioni con restrizioni").
+package com.dz.install;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Path;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.util.Base64;
+import android.util.DisplayMetrics;
+import android.view.Display;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.webkit.CookieManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class Guardiano extends AccessibilityService {
+  static volatile Guardiano attivo;
+  static final long LENTO_MS = 20000, VELOCE_MS = 2500, BROWSER_FUORI_MS = 2 * 60 * 1000L;
+  final Handler h = new Handler(Looper.getMainLooper());
+  final ExecutorService rete = Executors.newSingleThreadExecutor();
+  SharedPreferences prefs;
+  boolean inGiro = false, vuoleFoto = false, apkAuto = true;
+  long browserVistoMorto = 0, ultimaFoto = 0;
+  String fotoPronta = null;   // JPEG base64 da mandare al giro dopo
+  final JSONArray esiti = new JSONArray();
+  volatile long premiInstallaFino = 0;   // finestra in cui il robot B puo premere "Aggiorna" nell'installatore
+
+  final Runnable giro = new Runnable() { @Override public void run() { giro(); } };
+
+  @Override
+  protected void onServiceConnected() {
+    super.onServiceConnected();
+    attivo = this;
+    prefs = getSharedPreferences("abx", MODE_PRIVATE);
+    h.removeCallbacks(giro);
+    h.postDelayed(giro, 3000);
+    // Dopo RIAVVIA APP (processo chiuso dal robot B): browser riaperto subito. Altrimenti (aggiornamento, crash) dopo 2 minuti.
+    if (prefs.getBoolean("robotb_riapri", false)) {
+      prefs.edit().putBoolean("robotb_riapri", false).apply();
+      h.postDelayed(() -> { if (robot() && BrowserActivity.attiva == null) apriBrowser(); }, 3000);
+    }
+    h.postDelayed(this::controllaBrowser, 8000);
+  }
+
+  @Override
+  public void onDestroy() {
+    if (attivo == this) attivo = null;
+    h.removeCallbacksAndMessages(null);
+    rete.shutdownNow();
+    super.onDestroy();
+  }
+
+  @Override public void onInterrupt() { }
+
+  boolean robot() { return prefs != null && prefs.getBoolean("robot", false); }
+  String ponte() { return prefs.getString("ponte", "").trim(); }
+  String pin() { return prefs.getString("pin", "").trim(); }
+
+  // ---------- giro col ponte ----------
+  void giro() {
+    if (!robot() || ponte().isEmpty() || pin().isEmpty()) { h.postDelayed(giro, LENTO_MS * 3); return; }
+    if (inGiro) return;
+    inGiro = true;
+    controllaBrowser();
+    Aggiornamento.forseControlla(this);
+    final JSONObject corpo = new JSONObject();
+    try {
+      corpo.put("k", pin());
+      corpo.put("cmd", "guardia");
+      corpo.put("apk", versione(this));
+      corpo.put("sdk", Build.VERSION.SDK_INT);
+      corpo.put("modello", Build.MANUFACTURER + " " + Build.MODEL);
+      corpo.put("foto_ok", Build.VERSION.SDK_INT >= 30);
+      BrowserActivity b = BrowserActivity.attiva;
+      corpo.put("browser", b == null ? "chiuso" : b.eseguo ? "lavora" : "libero");
+      corpo.put("agg", Aggiornamento.stato);
+      synchronized (esiti) {
+        if (esiti.length() > 0) { corpo.put("esiti", new JSONArray(esiti.toString())); while (esiti.length() > 0) esiti.remove(0); }
+      }
+      if (fotoPronta != null) { corpo.put("foto", fotoPronta); fotoPronta = null; }
+    } catch (Exception e) { }
+    final String url = ponte(), biscotti = biscotti(url);
+    if (rete.isShutdown()) return;
+    rete.execute(() -> {
+      JSONObject r = posta(url, biscotti, corpo);
+      h.post(() -> { inGiro = false; risposta(r); });
+    });
+  }
+
+  void risposta(JSONObject r) {
+    boolean veloce = false;
+    if (r != null && r.optBoolean("ok")) {
+      apkAuto = r.optBoolean("apkAuto", true);
+      vuoleFoto = r.optBoolean("foto", false);
+      JSONArray a = r.optJSONArray("azioni");
+      for (int i = 0; a != null && i < a.length(); i++) esegui(a.optJSONObject(i));
+      if (a != null && a.length() > 0) veloce = true;
+      if (vuoleFoto) { veloce = true; foto(); }
+    }
+    h.removeCallbacks(giro);
+    h.postDelayed(giro, veloce ? VELOCE_MS : LENTO_MS);
+  }
+
+  // POST {k, cmd, ...} al link /exec del ponte: Google risponde con un redirect (302) che si segue a mano (come il browser).
+  static JSONObject posta(String url, String biscotti, JSONObject corpo) {
+    try {
+      byte[] dati = corpo.toString().getBytes(StandardCharsets.UTF_8);
+      HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+      if (biscotti != null && !biscotti.isEmpty()) c.setRequestProperty("Cookie", biscotti);
+      c.setInstanceFollowRedirects(false);
+      c.setConnectTimeout(15000);
+      c.setReadTimeout(30000);
+      c.setRequestMethod("POST");
+      c.setDoOutput(true);
+      c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+      try (OutputStream o = c.getOutputStream()) { o.write(dati); }
+      int code = c.getResponseCode();
+      for (int i = 0; i < 5 && code >= 300 && code < 400; i++) {
+        String dove = c.getHeaderField("Location");
+        c.disconnect();
+        if (dove == null) break;
+        c = (HttpURLConnection) new URL(dove).openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        code = c.getResponseCode();
+      }
+      InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
+      ByteArrayOutputStream o = new ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int l;
+      while (in != null && (l = in.read(buf)) > 0) o.write(buf, 0, l);
+      c.disconnect();
+      return new JSONObject(o.toString("UTF-8"));
+    } catch (Exception e) { return null; }
+  }
+
+  // Le chiamate al ponte portano i cookie Google della WebView (come il browser: il ponte e "accesso con account Google").
+  static String biscotti(String u) {
+    try { String k = CookieManager.getInstance().getCookie(u); return k == null ? "" : k; } catch (Exception e) { return ""; }
+  }
+
+  static String versione(Context c) {
+    try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Exception e) { return "0"; }
+  }
+
+  void esito(JSONObject a, boolean ok, String msg) {
+    try {
+      JSONObject e = new JSONObject();
+      e.put("riga", a.optInt("riga"));
+      e.put("ok", ok);
+      e.put("msg", msg);
+      synchronized (esiti) { esiti.put(e); }
+    } catch (Exception x) { }
+  }
+
+  // ---------- azioni di Daniel (pagina ROBOT di PIENISSIMO-X, righe VG-... del foglio del robot) ----------
+  void esegui(JSONObject a) {
+    if (a == null) return;
+    String cmd = a.optString("cmd"), t = a.optString("testo");
+    try {
+      switch (cmd) {
+        case "tocca": {
+          String[] p = t.split(",");
+          float x = Float.parseFloat(p[0].trim()), y = Float.parseFloat(p[1].trim());
+          sveglia();
+          tocca(x, y, x, y, 80, a);
+          return;
+        }
+        case "scorri": {
+          boolean giu = !"su".equals(t.trim());
+          sveglia();
+          tocca(0.5f, giu ? 0.75f : 0.3f, 0.5f, giu ? 0.3f : 0.75f, 350, a);
+          return;
+        }
+        case "indietro": esito(a, performGlobalAction(GLOBAL_ACTION_BACK), "indietro"); return;
+        case "home": esito(a, performGlobalAction(GLOBAL_ACTION_HOME), "home"); return;
+        case "recenti": esito(a, performGlobalAction(GLOBAL_ACTION_RECENTS), "app recenti"); return;
+        case "notifiche": esito(a, performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS), "tendina notifiche"); return;
+        case "scrivi": esito(a, scrivi(t), "testo scritto"); return;
+        case "sveglia": sveglia(); esito(a, true, "schermo acceso"); return;
+        case "riavvia": riavviaBrowser(a); return;
+        case "riavvia_app": esito(a, true, "app chiusa: Android riaccende il robot B, che riapre il browser"); h.postDelayed(this::chiudiProcesso, 3000); return;
+        case "aggiorna_app": esito(a, true, "controllo aggiornamento APK"); Aggiornamento.controlla(this, true); return;
+        default: esito(a, false, "comando del robot B sconosciuto: " + cmd);
+      }
+    } catch (Exception e) { esito(a, false, cmd + ": " + e.getMessage()); }
+  }
+
+  // x, y = frazioni dello schermo intero (come la foto del robot B).
+  void tocca(float x0, float y0, float x1, float y1, long ms, JSONObject a) {
+    DisplayMetrics m = schermo();
+    Path p = new Path();
+    p.moveTo(x0 * m.widthPixels, y0 * m.heightPixels);
+    if (x1 != x0 || y1 != y0) p.lineTo(x1 * m.widthPixels, y1 * m.heightPixels);
+    GestureDescription g = new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, ms)).build();
+    boolean ok = dispatchGesture(g, new GestureResultCallback() {
+      @Override public void onCompleted(GestureDescription d) { esito(a, true, "fatto"); }
+      @Override public void onCancelled(GestureDescription d) { esito(a, false, "tocco annullato da Android"); }
+    }, h);
+    if (!ok) esito(a, false, "tocco non partito");
+  }
+
+  @SuppressWarnings("deprecation")
+  DisplayMetrics schermo() {
+    DisplayMetrics m = new DisplayMetrics();
+    ((WindowManager) getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(m);
+    return m;
+  }
+
+  boolean scrivi(String t) {
+    AccessibilityNodeInfo r = getRootInActiveWindow();
+    AccessibilityNodeInfo f = r == null ? null : r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+    if (f == null) return false;
+    Bundle b = new Bundle();
+    b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t);
+    return f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+  }
+
+  // Schermo spento = foto nera e tocchi persi: lo si sveglia per qualche secondo (come il comando "schermo acceso").
+  @SuppressWarnings("deprecation")
+  void sveglia() {
+    try {
+      PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+      if (pm.isInteractive()) return;
+      PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "dzinstall:robotb");
+      wl.acquire(8000);
+    } catch (Exception e) { }
+  }
+
+  // ---------- foto dello schermo intero (Android 11+, nessuna finestra di consenso) ----------
+  void foto() {
+    if (Build.VERSION.SDK_INT < 30) return;
+    long ora = SystemClock.uptimeMillis();
+    if (ora - ultimaFoto < 2000) return;
+    ultimaFoto = ora;
+    sveglia();
+    try {
+      takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+        @Override public void onSuccess(ScreenshotResult s) {
+          try {
+            Bitmap hw = Bitmap.wrapHardwareBuffer(s.getHardwareBuffer(), s.getColorSpace());
+            if (hw == null) return;
+            Bitmap b = hw.copy(Bitmap.Config.ARGB_8888, false);
+            hw.recycle();
+            s.getHardwareBuffer().close();
+            float k = Math.min(1f, 1080f / Math.max(b.getWidth(), b.getHeight()));
+            Bitmap x = k < 1f ? Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * k), Math.round(b.getHeight() * k), true) : b;
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            x.compress(Bitmap.CompressFormat.JPEG, 55, o);
+            fotoPronta = Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+          } catch (Exception e) { }
+        }
+        @Override public void onFailure(int code) { }
+      });
+    } catch (Exception e) { }
+  }
+
+  // ---------- browser del robot ----------
+  void riavviaBrowser(JSONObject a) {
+    BrowserActivity b = BrowserActivity.attiva;
+    if (b != null) {
+      try { b.runOnUiThread(b::finish); } catch (Exception e) { }
+    }
+    h.postDelayed(() -> {
+      if (BrowserActivity.attiva != null && BrowserActivity.attiva == b) {
+        // Il browser non si e chiuso (pagina bloccata): si chiude tutta l'app, Android riaccende il robot B.
+        esito(a, true, "browser bloccato: chiudo tutta l'app, si riapre da sola");
+        h.postDelayed(this::chiudiProcesso, 2500);
+        return;
+      }
+      apriBrowser();
+      esito(a, true, "browser riaperto");
+    }, 4000);
+  }
+
+  void apriBrowser() {
+    try {
+      startActivity(new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    } catch (Exception e) { }
+  }
+
+  // Robot senza browser da piu di 2 minuti: lo si riapre (dopo un aggiornamento, un crash o una chiusura per sbaglio).
+  void controllaBrowser() {
+    if (!robot() || ponte().isEmpty() || pin().isEmpty()) return;
+    if (BrowserActivity.attiva != null) { browserVistoMorto = 0; return; }
+    long ora = SystemClock.elapsedRealtime();
+    if (browserVistoMorto == 0) { browserVistoMorto = ora; return; }
+    if (ora - browserVistoMorto < BROWSER_FUORI_MS) return;
+    if (Aggiornamento.inCorso()) return;
+    browserVistoMorto = ora;
+    apriBrowser();
+  }
+
+  void chiudiProcesso() {
+    prefs.edit().putBoolean("robotb_riapri", true).commit();
+    android.os.Process.killProcess(android.os.Process.myPid());
+  }
+
+  // ---------- conferma dell'aggiornamento (solo nell'installatore di Android, solo subito dopo averlo chiesto) ----------
+  void aspettaInstalla() { premiInstallaFino = SystemClock.uptimeMillis() + 2 * 60 * 1000L; }
+
+  @Override
+  public void onAccessibilityEvent(AccessibilityEvent e) {
+    if (e == null || SystemClock.uptimeMillis() > premiInstallaFino) return;
+    CharSequence pk = e.getPackageName();
+    if (pk == null || !pk.toString().contains("packageinstaller")) return;
+    AccessibilityNodeInfo r = getRootInActiveWindow();
+    if (r == null) return;
+    for (String t : new String[] {"Aggiorna", "Installa", "Update", "Install"}) {
+      List<AccessibilityNodeInfo> l = r.findAccessibilityNodeInfosByText(t);
+      for (AccessibilityNodeInfo n : l) {
+        if (n == null || !n.isEnabled()) continue;
+        CharSequence tx = n.getText();
+        if (tx == null || !tx.toString().trim().equalsIgnoreCase(t)) continue;
+        AccessibilityNodeInfo c = n;
+        while (c != null && !c.isClickable()) c = c.getParent();
+        if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { premiInstallaFino = 0; Aggiornamento.stato = "confermato dal robot B"; return; }
+      }
+    }
+  }
+}
