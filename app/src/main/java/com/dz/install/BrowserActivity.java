@@ -96,6 +96,7 @@ public class BrowserActivity extends Activity {
   String pagina = "";
   boolean condividi = false, eseguo = false, chiedo = false, statoDaMandare = false, carica = false;
   JSONObject corrente = null;
+  long ultimoPasso = 0; // 17/12/2026: ultimo segno di avanzamento dei comandi (guardia contro il robot appeso)
   // Velocita (07/12/2026, richiesta utente): pausa [min, max] in secondi tra un comando e l'altro, scelta nella pagina dell'app
   // (🐇 0, 🐢 1-2,5, 🐌 3-5); arriva con i comandi. Ponte vecchio senza "pausa" = nessuna pausa, come prima.
   double pausaMin = 0, pausaMax = 0;
@@ -767,6 +768,9 @@ public class BrowserActivity extends Activity {
     giroStampe();
     long ora = SystemClock.uptimeMillis();
     if (robot() && ora - ultimoBattito >= BATTITO_MS) { ultimoBattito = ora; statoDaMandare = true; } // battito del robot
+    // 17/12/2026: guardia generale. Occupato da piu di 3 minuti senza nessun passo avanti = appeso: il blocco si chiude
+    // ("annullato: robot appeso") e si torna a chiedere comandi e a mandare il battito.
+    if (eseguo && ultimoPasso > 0 && ora - ultimoPasso > 180000) { ultimoPasso = ora; annullaCoda("robot appeso, ripartito da solo"); segnale("robot appeso: ripartito da solo", false); fineBlocco(); }
     if (!eseguo && (statoDaMandare || ora - ultimoControllo >= CONTROLLO_MS)) {
       boolean forza = statoDaMandare;
       statoDaMandare = false;
@@ -870,9 +874,18 @@ public class BrowserActivity extends Activity {
     if (c == null) { fineBlocco(); return; }
     eseguo = true;
     corrente = c;
+    ultimoPasso = SystemClock.uptimeMillis();
     String cmd = c.optString("cmd"), testo = c.optString("testo");
     Object n = c.opt("n");
     boolean conN = n != null && n != JSONObject.NULL && !String.valueOf(n).trim().isEmpty();
+    // 17/12/2026 (Daniel: "questa cosa non puo succedere"): il 16/12 alle 23:21 un "attendi" dopo "pulisci" ha chiesto alla pagina mentre si
+    // ricaricava; la risposta non e mai tornata e il robot e rimasto "occupato" tutta la notte. Ogni comando ha ora un tempo massimo:
+    // passato quello, ERRORE "bloccato" e si va avanti (i comandi dopo del blocco si saltano come per ogni errore).
+    long limite = 45000;
+    if ("attendi".equals(cmd) || "waitfor".equals(cmd)) { long mx = 15000; try { if (conN) mx = Math.max(1, Math.min(60, Long.parseLong(String.valueOf(n).trim()))) * 1000; } catch (Exception e) { } limite = mx + 15000; }
+    else if ("wait".equals(cmd)) { long ms = 1000; try { ms = Math.max(0, Math.min(30000, Long.parseLong(testo.trim()))); } catch (Exception e) { } limite = ms + 15000; }
+    final long lim = limite;
+    h.postDelayed(() -> { if (corrente == c) fine(c, false, "bloccato: nessuna risposta della pagina in " + (lim / 1000) + " s"); }, lim);
     mostra(cmd + (conN ? " " + (String.valueOf(n).trim().matches("\\d+") ? "#" : "") + n : "") + (testo.isEmpty() ? "" : " \"" + (testo.length() > 40 ? testo.substring(0, 40) + "…" : testo) + "\""));
     switch (cmd) {
       case "goto":
@@ -900,6 +913,16 @@ public class BrowserActivity extends Activity {
       }
       case "shot":
         fine(c, true, "");
+        return;
+      // 17/12/2026: svuota carrello fatto qui (prima in pagina.js con un reload ritardato che arrivava DURANTE il comando dopo).
+      // Si cancellano i dati del sito e si ricarica; fine() aspetta poi la pagina nuova (carica = true) prima del comando dopo.
+      case "pulisci":
+        web.evaluateJavascript("try{localStorage.clear()}catch(e){}try{sessionStorage.clear()}catch(e){};1", r -> {
+          if (corrente != c) return;
+          carica = true;
+          web.reload();
+          fine(c, true, "dati del sito cancellati, pagina ricaricata");
+        });
         return;
       // 16/12/2026 (richiesta Daniel: "accendere o spegnere lo schermo, cosi facciamo delle prove"), dal visualizzatore in PIENISSIMO-X.
       // TESTO acceso = schermo sempre acceso con luce al minimo (come ⚙); spento = il telefono lo spegne col suo tempo di standby
@@ -1007,6 +1030,7 @@ public class BrowserActivity extends Activity {
   void fine(JSONObject c, boolean ok, String msg) {
     if (!condividi || corrente != c) return;
     corrente = null;
+    ultimoPasso = SystemClock.uptimeMillis();
     esito(c, ok, msg);
     riepilogo.append(riepilogo.length() > 0 ? " · " : "").append(c.optString("id")).append(' ').append(c.optString("cmd")).append(ok ? " OK" : " ERRORE " + msg);
     if (!ok) {
@@ -1030,19 +1054,26 @@ public class BrowserActivity extends Activity {
   }
 
   // Attesa automatica: pagina caricata e senza modifiche da 0,5 s. Al massimo 6 s (15 s se sta caricando una pagina nuova): poi si va avanti lo stesso.
-  void pronta(long t0, Runnable dopo) {
+  void pronta(long t0, Runnable dopo0) {
+    // 17/12/2026: se la pagina non risponde mai (ricarica a meta), dopo 20 s si va avanti lo stesso; "dopo" parte una volta sola.
+    final boolean[] fatto = { false };
+    final Runnable dopo = () -> { if (fatto[0]) return; fatto[0] = true; dopo0.run(); };
+    h.postDelayed(dopo, 20000);
+    prontaGiro(t0, dopo);
+  }
+  void prontaGiro(long t0, Runnable dopo) {
     h.postDelayed(() -> {
       if (!condividi) { dopo.run(); return; }
       long passati = SystemClock.uptimeMillis() - t0;
       if (passati >= (carica ? 15000 : 6000)) { dopo.run(); return; }
-      if (carica) { pronta(t0, dopo); return; }
+      if (carica) { prontaGiro(t0, dopo); return; }
       web.evaluateJavascript(pagina + ";JSON.stringify(window.ABX?ABX.pronta():{ms:0,rs:'loading'})", r -> {
         boolean ok = false;
         try {
           JSONObject p = new JSONObject(new JSONArray("[" + r + "]").getString(0));
           ok = !"loading".equals(p.optString("rs")) && p.optLong("ms") >= 500;
         } catch (Exception e) { /* si riprova */ }
-        if (ok) dopo.run(); else pronta(t0, dopo);
+        if (ok) dopo.run(); else prontaGiro(t0, dopo);
       });
     }, 200);
   }
