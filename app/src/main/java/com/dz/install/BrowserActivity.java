@@ -759,10 +759,34 @@ public class BrowserActivity extends Activity {
     else { sopra.setText("CLAUDE: " + t); sopra.setVisibility(View.VISIBLE); }
   }
 
+  // 18/12/2026 (Daniel: "ogni volta che deve fare un'operazione si riaccende lui da solo lo schermo per il tempo necessario"):
+  // col robot a schermo spento (opzione schermo sempre acceso tolta), mentre lavora (comando in corso o in coda) tiene lo
+  // schermo acceso al minimo e lo lascia spegnere 15 s dopo l'ultimo comando. Sicurezza: al massimo 10 minuti di fila.
+  PowerManager.WakeLock lavoroWl;
+  long lavoroFine = 0;
+  @SuppressWarnings("deprecation")
+  void schermoLavoro() {
+    if (!robot()) return;
+    long ora = SystemClock.uptimeMillis();
+    boolean occupato = eseguo || corrente != null || !coda.isEmpty() || carica;
+    if (occupato) {
+      lavoroFine = ora + 15000;
+      if (lavoroWl == null || !lavoroWl.isHeld()) {
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        lavoroWl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "dzinstall:lavoro");
+        lavoroWl.setReferenceCounted(false);
+        lavoroWl.acquire(10 * 60 * 1000L);
+      }
+    } else if (lavoroWl != null && lavoroWl.isHeld() && ora > lavoroFine) {
+      lavoroWl.release();
+    }
+  }
+
   // Ogni 500 ms: stato (pagina nuova o cambiata) e comandi.
   final Runnable giro = new Runnable() {
     @Override
     public void run() {
+      try { schermoLavoro(); } catch (Exception e) { }
       try { controllaRientro(); } catch (Exception e) { }
       try { controllaAllarme(); } catch (Exception e) { }
       try { passo(); } catch (Exception e) { /* il giro non si ferma */ }
