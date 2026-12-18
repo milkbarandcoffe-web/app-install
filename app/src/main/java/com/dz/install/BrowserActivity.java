@@ -94,7 +94,8 @@ public class BrowserActivity extends Activity {
   Button bCondividi, bStop, bDesktop;
   TextView sopra;
   String pagina = "";
-  boolean condividi = false, eseguo = false, chiedo = false, statoDaMandare = false, carica = false;
+  boolean condividi = false, chiedo = false, statoDaMandare = false, carica = false;
+  volatile boolean eseguo = false; // letto anche dal filo di Aggiornamento (robot B)
   JSONObject corrente = null;
   long ultimoPasso = 0; // 17/12/2026: ultimo segno di avanzamento dei comandi (guardia contro il robot appeso)
   // Velocita (07/12/2026, richiesta utente): pausa [min, max] in secondi tra un comando e l'altro, scelta nella pagina dell'app
@@ -786,7 +787,8 @@ public class BrowserActivity extends Activity {
     long ogni = ora - ultimoComando > LENTO_DOPO_MS ? COMANDI_LENTO_MS : COMANDI_MS;
     // 17/12/2026 (lavori OX85r3/OX69 "persi"): con CONDIVIDI spento niente richiesta di comandi. Prima il ponte li segnava IN CORSO
     // e qui la risposta si buttava via (sotto: if (!condividi) return): il lavoro restava preso da nessuno per 10 minuti.
-    if (condividi && !eseguo && !chiedo && coda.isEmpty() && rientroInviato == 0 && ora - ultimiComandi >= ogni) { // durante il rientro niente comandi nuovi
+    // Revisione 17/12: mentre il robot B controlla/installa l'APK nuovo niente lavori nuovi (l'installazione chiude l'app a meta ordine).
+    if (condividi && !eseguo && !chiedo && coda.isEmpty() && rientroInviato == 0 && !Aggiornamento.inCorso() && ora - ultimiComandi >= ogni) { // durante il rientro niente comandi nuovi
       ultimiComandi = ora;
       chiedo = true;
       manda(new JSONObject(), "comandi", r -> {
@@ -1099,13 +1101,21 @@ public class BrowserActivity extends Activity {
     if (condividi) mandaStato(true, r);
   }
 
-  void esito(JSONObject c, boolean ok, String msg) {
+  void esito(JSONObject c, boolean ok, String msg) { esito(c, ok, msg, 0); }
+  // Revisione 17/12: esito perso in rete = riga IN CORSO e poi "perso" dopo 10 min. Si riprova 2 volte (5 s, 15 s): scrivere
+  // lo stesso esito due volte sulla stessa riga non cambia niente. "id" fa controllare al ponte che la riga sia ancora quella.
+  void esito(JSONObject c, boolean ok, String msg, int prova) {
     try {
       JSONObject e = new JSONObject();
       e.put("riga", c.optInt("riga"));
+      e.put("id", c.optString("id"));
       e.put("ok", ok);
       e.put("msg", msg == null ? "" : msg);
-      manda(e, "esito", null, rete);
+      Risposta dopo = prova >= 2 ? null : r -> {
+        if (r == null || (!r.optBoolean("ok") && !"PIN non valido".equals(r.optString("msg"))))
+          h.postDelayed(() -> esito(c, ok, msg, prova + 1), prova == 0 ? 5000 : 15000);
+      };
+      manda(e, "esito", dopo, rete);
     } catch (Exception er) { }
   }
 
