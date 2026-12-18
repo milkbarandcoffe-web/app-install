@@ -258,6 +258,7 @@ public class Guardiano extends AccessibilityService {
         case "aggiorna_app": esito(a, true, "controllo aggiornamento APK"); Aggiornamento.controlla(this, true); return;
         case "riavvia_telefono": riavviaTelefono(a); return;
         case "lista_app": esito(a, true, listaApp()); return;
+        case "disattiva_app": disattivaApp(a, t); return;
         default: esito(a, false, "comando del robot B sconosciuto: " + cmd);
       }
     } catch (Exception e) { esito(a, false, cmd + ": " + e.getMessage()); }
@@ -394,6 +395,50 @@ public class Guardiano extends AccessibilityService {
     StringBuilder sb = new StringBuilder("APP " + righe.size() + " (di " + tutte.size() + " pacchetti)");
     for (String r : righe) sb.append('\n').append(r);
     return sb.toString();
+  }
+
+  // 18/12/2026 (Daniel: "preferisco il nuovo APK"): spegne le app che non servono al robot senza coordinate. testo = pacchetti
+  // separati da virgola (max 20 per comando, cosi l'esito arriva prima dei 3 minuti). Per ogni app: pagina Info app di Android,
+  // tasto "Disattiva" e conferma "Disabilita applicazione" cercati per scritta, poi controllo vero (PackageManager). Le app che
+  // servono al robot sono protette. Alla fine torna il browser del robot. Esito con "APP " davanti (il foglio lo tiene lungo).
+  static final java.util.Set<String> APP_PROTETTE = new java.util.HashSet<>(java.util.Arrays.asList(
+    "com.dz.install.dz_app", "com.google.android.webview", "com.google.android.gms", "com.android.vending",
+    "com.samsung.android.honeyboard", "com.android.settings", "com.samsung.accessibility", "com.anydesk.adcontrol.ad1",
+    "com.google.android.tts", "com.samsung.SMT", "com.google.android.networkstack", "com.samsung.android.fast",
+    "com.google.android.documentsui", "com.osp.app.signin", "com.samsung.android.lool"));
+  void disattivaApp(JSONObject a, String t) {
+    java.util.ArrayList<String> pk = new java.util.ArrayList<>();
+    for (String x : (t == null ? "" : t).split("[,;\\s]+")) if (!x.trim().isEmpty() && pk.size() < 20) pk.add(x.trim());
+    if (pk.isEmpty()) { esito(a, false, "disattiva_app: scrivi i pacchetti nel TESTO, separati da virgola"); return; }
+    sveglia();
+    StringBuilder sb = new StringBuilder("APP disattiva " + pk.size());
+    disattivaPasso(a, pk, 0, sb);
+  }
+  void disattivaPasso(JSONObject a, java.util.ArrayList<String> pk, int i, StringBuilder sb) {
+    if (i >= pk.size()) { apriBrowser(); esito(a, true, sb.toString()); h.post(giro); return; }
+    String p = pk.get(i);
+    Boolean on = appAccesa(p);
+    if (APP_PROTETTE.contains(p)) { sb.append('\n').append(p).append("|protetta, lasciata"); disattivaPasso(a, pk, i + 1, sb); return; }
+    if (on == null) { sb.append('\n').append(p).append("|non installata"); disattivaPasso(a, pk, i + 1, sb); return; }
+    if (!on) { sb.append('\n').append(p).append("|gia spenta"); disattivaPasso(a, pk, i + 1, sb); return; }
+    try {
+      startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + p))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    } catch (Exception e) { sb.append('\n').append(p).append("|pagina non aperta"); disattivaPasso(a, pk, i + 1, sb); return; }
+    h.postDelayed(() -> {
+      boolean tasto = premiTesto(new String[] {"Disattiva", "Disabilita", "Disable"});
+      h.postDelayed(() -> {
+        if (tasto) premiTesto(new String[] {"Disabilita applicazione", "Disattiva applicazione", "Disable app"});
+        h.postDelayed(() -> {
+          Boolean ora = appAccesa(p);
+          sb.append('\n').append(p).append(ora != null && !ora ? "|SPENTA" : (tasto ? "|non spenta (conferma non trovata)" : "|Android non la fa spegnere"));
+          disattivaPasso(a, pk, i + 1, sb);
+        }, 1500);
+      }, 1500);
+    }, 2500);
+  }
+  Boolean appAccesa(String p) {
+    try { return getPackageManager().getApplicationInfo(p, 0).enabled; } catch (Exception e) { return null; }
   }
 
   // ---------- 18/12/2026 (Daniel): riavvio del TELEFONO dal robot B ----------
