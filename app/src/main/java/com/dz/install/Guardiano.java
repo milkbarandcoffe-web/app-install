@@ -27,7 +27,12 @@ import android.graphics.Bitmap;
 import android.graphics.Path;
 import android.os.Build;
 import android.os.Bundle;
+import android.app.ActivityManager;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import android.os.Environment;
 import android.os.Handler;
+import android.os.StatFs;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -118,6 +123,8 @@ public class Guardiano extends AccessibilityService {
         if (esiti.length() > 0) { corpo.put("esiti", new JSONArray(esiti.toString())); while (esiti.length() > 0) esiti.remove(0); }
       }
       if (fotoPronta != null) { corpo.put("foto", fotoPronta); fotoPronta = null; }
+      long ora = SystemClock.elapsedRealtime();
+      if (ora - ultimaSalute >= SALUTE_MS) { ultimaSalute = ora; corpo.put("salute", salute()); }
     } catch (Exception e) { }
     final String url = ponte(), biscotti = biscotti(url);
     if (rete.isShutdown()) return;
@@ -125,6 +132,33 @@ public class Guardiano extends AccessibilityService {
       JSONObject r = posta(url, biscotti, corpo);
       h.post(() -> { inGiro = false; risposta(r); });
     });
+  }
+
+  // 18/12/2026 (Daniel, controllo del telefono robot): salute mandata al ponte una volta al minuto (ROBOT-X 0.5.3 la scrive in
+  // IMPOSTAZIONI GB_SALUTE e avvisa nel REGISTRO se c'e un problema). Solo letture: batteria, temperatura, RAM, spazio, ore accese.
+  static final long SALUTE_MS = 60000;
+  long ultimaSalute = -SALUTE_MS;
+  JSONObject salute() {
+    JSONObject s = new JSONObject();
+    try {
+      Intent bi = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+      if (bi != null) {
+        int liv = bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), sc = bi.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+        if (liv >= 0 && sc > 0) s.put("bat", liv * 100 / sc);
+        s.put("carica", bi.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0);
+        int t = bi.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+        if (t != Integer.MIN_VALUE) s.put("temp", t / 10.0);
+      }
+    } catch (Exception e) { }
+    try {
+      ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+      ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+      am.getMemoryInfo(mi);
+      s.put("ram", mi.availMem / 1048576L);
+    } catch (Exception e) { }
+    try { s.put("spazio", new StatFs(Environment.getDataDirectory().getPath()).getAvailableBytes() / 1048576L); } catch (Exception e) { }
+    try { s.put("ore", SystemClock.elapsedRealtime() / 3600000L); } catch (Exception e) { }
+    return s;
   }
 
   void risposta(JSONObject r) {
