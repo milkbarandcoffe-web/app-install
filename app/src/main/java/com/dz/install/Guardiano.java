@@ -256,6 +256,7 @@ public class Guardiano extends AccessibilityService {
         case "riavvia": riavviaBrowser(a); return;
         case "riavvia_app": esito(a, true, "app chiusa: Android riaccende il robot B, che riapre il browser"); h.postDelayed(this::chiudiProcesso, 3000); return;
         case "aggiorna_app": esito(a, true, "controllo aggiornamento APK"); Aggiornamento.controlla(this, true); return;
+        case "riavvia_telefono": riavviaTelefono(a); return;
         default: esito(a, false, "comando del robot B sconosciuto: " + cmd);
       }
     } catch (Exception e) { esito(a, false, cmd + ": " + e.getMessage()); }
@@ -369,6 +370,43 @@ public class Guardiano extends AccessibilityService {
   void chiudiProcesso() {
     prefs.edit().putBoolean("robotb_riapri", true).commit();
     android.os.Process.killProcess(android.os.Process.myPid());
+  }
+
+  // ---------- 18/12/2026 (Daniel): riavvio del TELEFONO dal robot B ----------
+  // Prova del 18/12 alle 16:04 fatta a tocchi (tendina > spegnimento > Riavvia > Riavvia): ripartiti da soli robot B, browser e
+  // back office in 3-4 minuti. Qui senza coordinate: menu di spegnimento con l'azione di Android, poi "Riavvia" cercato per scritta
+  // in tutte le finestre e premuto (Samsung chiede di toccarlo due volte). L'esito parte PRIMA del riavvio (giro subito),
+  // i tocchi dopo 6 secondi. Se "Riavvia" non si trova in 4 tentativi si chiude il menu (indietro).
+  void riavviaTelefono(JSONObject a) {
+    sveglia();
+    esito(a, true, "riavvio del telefono: parte fra 6 secondi");
+    h.post(giro);
+    h.postDelayed(() -> {
+      if (!performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)) return;
+      h.postDelayed(() -> premiRiavvia(0), 2000);
+    }, 6000);
+  }
+  void premiRiavvia(int volta) {
+    if (volta >= 4) { performGlobalAction(GLOBAL_ACTION_BACK); return; }
+    premiTesto(new String[] {"Riavvia", "Riavvio", "Restart"});
+    h.postDelayed(() -> premiRiavvia(volta + 1), 2500);
+  }
+  boolean premiTesto(String[] testi) {
+    java.util.ArrayList<AccessibilityNodeInfo> radici = new java.util.ArrayList<>();
+    try { for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) { AccessibilityNodeInfo r = w.getRoot(); if (r != null) radici.add(r); } } catch (Exception e) { }
+    AccessibilityNodeInfo ra = getRootInActiveWindow(); if (ra != null) radici.add(ra);
+    for (AccessibilityNodeInfo r : radici) for (String t : testi) {
+      List<AccessibilityNodeInfo> l = r.findAccessibilityNodeInfosByText(t);
+      for (AccessibilityNodeInfo n : l) {
+        if (n == null || !n.isEnabled()) continue;
+        CharSequence tx = n.getText();
+        if (tx == null || !tx.toString().trim().equalsIgnoreCase(t)) continue;
+        AccessibilityNodeInfo c = n;
+        while (c != null && !c.isClickable()) c = c.getParent();
+        if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+      }
+    }
+    return false;
   }
 
   // ---------- conferma dell'aggiornamento (solo nell'installatore di Android, solo subito dopo averlo chiesto) ----------
