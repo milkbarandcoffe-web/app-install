@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
 
   <uses-permission android:name="android.permission.INTERNET" />
   <!-- Aggiorna APPINSTALL-X: installa la versione nuova dentro l'app -->
@@ -15,6 +16,9 @@
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
   <!-- ROBOT B (17/12/2026): aggiornamento dell'APK senza conferma quando possibile (Android 12+) -->
   <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
+  <!-- 18/12/2026: comando robot B "lista_app" (elenco delle app del telefono robot). APK fuori dal Play Store. -->
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
 
   <queries>
     <package android:name="com.android.chrome" />
