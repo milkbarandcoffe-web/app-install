@@ -257,6 +257,7 @@ public class Guardiano extends AccessibilityService {
         case "riavvia_app": esito(a, true, "app chiusa: Android riaccende il robot B, che riapre il browser"); h.postDelayed(this::chiudiProcesso, 3000); return;
         case "aggiorna_app": esito(a, true, "controllo aggiornamento APK"); Aggiornamento.controlla(this, true); return;
         case "riavvia_telefono": riavviaTelefono(a); return;
+        case "lista_app": esito(a, true, listaApp()); return;
         default: esito(a, false, "comando del robot B sconosciuto: " + cmd);
       }
     } catch (Exception e) { esito(a, false, cmd + ": " + e.getMessage()); }
@@ -370,6 +371,29 @@ public class Guardiano extends AccessibilityService {
   void chiudiProcesso() {
     prefs.edit().putBoolean("robotb_riapri", true).commit();
     android.os.Process.killProcess(android.os.Process.myPid());
+  }
+
+  // 18/12/2026 (richiesta Daniel: "Lista app", "Aggiungi apk"): elenco delle app del telefono in un colpo, senza fermare il
+  // robot e senza scorrere Impostazioni con le foto. Una riga per app: nome|pacchetto|ON/OFF|sistema/utente. Prese le app
+  // che Impostazioni > Applicazioni mostra: installate dall'utente, di sistema aggiornate o con icona, e tutte le disattivate.
+  // Il foglio tiene l'esito lungo solo se comincia con "APP " (RobotB.gs 0.5.6).
+  String listaApp() {
+    android.content.pm.PackageManager pm = getPackageManager();
+    List<android.content.pm.ApplicationInfo> tutte = pm.getInstalledApplications(0);
+    java.util.ArrayList<String> righe = new java.util.ArrayList<>();
+    for (android.content.pm.ApplicationInfo ai : tutte) {
+      boolean sistema = (ai.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+      boolean aggiornata = (ai.flags & android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
+      boolean icona = pm.getLaunchIntentForPackage(ai.packageName) != null;
+      if (sistema && !aggiornata && !icona && ai.enabled) continue;
+      String nome;
+      try { nome = String.valueOf(pm.getApplicationLabel(ai)).replace('|', ' ').replace('\n', ' ').trim(); } catch (Exception e) { nome = ai.packageName; }
+      righe.add(nome + "|" + ai.packageName + "|" + (ai.enabled ? "ON" : "OFF") + "|" + (sistema ? "sistema" : "utente"));
+    }
+    java.util.Collections.sort(righe, String.CASE_INSENSITIVE_ORDER);
+    StringBuilder sb = new StringBuilder("APP " + righe.size() + " (di " + tutte.size() + " pacchetti)");
+    for (String r : righe) sb.append('\n').append(r);
+    return sb.toString();
   }
 
   // ---------- 18/12/2026 (Daniel): riavvio del TELEFONO dal robot B ----------
