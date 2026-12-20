@@ -1,10 +1,10 @@
-// MAGICBROWSER-X - pagina.js (0.8.8, 20/12/2026, richiesta Daniel: foto WhatsApp dei clienti negli ordini): comando wafoto.
+// MAGICBROWSER-X - pagina.js (0.8.9, 20/12/2026: wafoto usa allegato.id = mediaId, visto dalla prova sul robot) (0.8.8, 20/12/2026, richiesta Daniel: foto WhatsApp dei clienti negli ordini): comando wafoto.
 //   wafoto TESTO=cellulare (+39...) = legge la chat WhatsApp di quel cellulare dall'API del back office Pienissimo (stessa richiesta
 //   della pagina, stesso login: Authorization e parametri presi dalle richieste a pnsapi.io fatte dalla pagina) e cerca i messaggi foto;
 //   N "scarica" = scarica anche la prima foto (tenuta in memoria, ne esce solo la dimensione). Lavora in background:
 //   subito risponde "partito", poi wafoto TESTO "esito" = risultato. Il token non esce mai.
 // MAGICBROWSER-X - pagina.js (0.8.7, 13/12/2026: clic per testo preferisce l'elemento non coperto, es. il Conferma del 2° dialogo) (0.8.6, 13/12/2026: comando tocca x,y e type nel campo attivo, per VISUAL ROBOT) (0.8.5, 12/12/2026: comando pulisci) (0.8.4, 12/12/2026: click N con TESTO "semplice" o "tocco") (0.8.3, 11/12/2026: clic per testo, vedi perTesto) (0.8.2, 10/12/2026): nelle intestazioni un token senza date esce "(nascosto, senza data, N caratteri)";
-//   la risposta di rete comincia con "[pagina 0.8.8]" per sapere che versione gira sul telefono.
+//   la risposta di rete comincia con "[pagina 0.8.9]" per sapere che versione gira sul telefono.
 // 0.8.1 ( 10/12/2026, richiesta utente: sapere quanto dura la sessione del back office):
 //   un token JWT nascosto esce come "(nascosto, creato GG/MM/AAAA hh:mm, scade GG/MM/AAAA hh:mm)": solo le date, mai il token.
 // 0.8, 10/12/2026, richiesta utente: vedere le richieste che la pagina manda al server, per rifarle da un trigger Google):
@@ -70,6 +70,7 @@
       WAF.messaggi = a.length; WAF.campi = Object.keys(chiavi); WAF.foto = foto.slice(-5); WAF.stato = 'letto';
       if (!scarica || !foto.length) return;
       var f = foto[foto.length - 1], mid = null;
+      if (f.allegato && /^\d{6,}$/.test(String(f.allegato.id))) mid = String(f.allegato.id); // 0.8.9: campo vero (prova robot 20/12)
       Object.keys(f).forEach(function (k) { if (!mid && /media/i.test(k) && /^\d{6,}$/.test(String(f[k]))) mid = String(f[k]); });
       if (!mid) { WAF.stato = 'letto, mediaId non riconosciuto'; return; }
       var q = new URLSearchParams(PNS.q.toString()); q.set('codCliente', q.get('localiSelezionati') || '');
@@ -81,7 +82,7 @@
     }).catch(function (e) { WAF.stato = 'errore: ' + String(e && e.message || e); });
     return 'partito (' + tel + ', login da ' + fonte + ')';
   }
-  function wafotoEsito() { var o = {}; Object.keys(WAF).forEach(function (k) { if (k !== 'dati') o[k] = WAF[k]; }); return '[pagina 0.8.8] ' + JSON.stringify(o).slice(0, 20000); }
+  function wafotoEsito() { var o = {}; Object.keys(WAF).forEach(function (k) { if (k !== 'dati') o[k] = WAF[k]; }); return '[pagina 0.8.9] ' + JSON.stringify(o).slice(0, 20000); }
   var RETE = [], SEGRETO = /pass|pwd|token|secret|segret|auth|cookie|session|sessione|bearer|jwt|apikey|api_key|chiave|otp|codice_verifica/i;
   function dataTok(sec) { var d = new Date(sec * 1000), z = function (n) { return ('0' + n).slice(-2); }; return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()); }
   // Valore segreto -> "(nascosto)"; se e un JWT con date, aggiunge solo creazione/scadenza (0.8.1).
@@ -180,13 +181,13 @@
   // ESITO del comando rete: righe leggibili, al massimo ~20000 caratteri (le piu recenti restano).
   function rete(testo) {
     if (/^svuota/i.test(String(testo || '').trim())) { var n0 = RETE.length; RETE.length = 0; return 'svuotato (' + n0 + ' richieste)'; }
-    if (!RETE.length) return '[pagina 0.8.8] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
+    if (!RETE.length) return '[pagina 0.8.9] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
     var righe = RETE.map(function (x, i) {
       return '#' + (i + 1) + ' ' + x.ora + ' ' + x.tipo + ' ' + x.metodo + ' ' + x.url + ' -> ' + (x.codice == null ? '(in corso)' : x.codice) +
         '\n  intestazioni: ' + JSON.stringify(x.intest) + '\n  invio: ' + (x.invio || '(vuoto)') + '\n  risposta: ' + (x.risposta == null ? '(non arrivata)' : x.risposta || '(vuota)');
     });
-    var out = '[pagina 0.8.8]\n' + righe.join('\n');
-    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.8] (piu vecchie tolte)\n' + righe.join('\n'); }
+    var out = '[pagina 0.8.9]\n' + righe.join('\n');
+    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.9] (piu vecchie tolte)\n' + righe.join('\n'); }
     return out.slice(0, 20000);
   }
   // Attesa automatica: ora dell'ultima modifica della pagina (nodi e testi; gli attributi no, cambiano di continuo con le animazioni).
