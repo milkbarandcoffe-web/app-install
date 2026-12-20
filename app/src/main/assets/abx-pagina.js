@@ -1,5 +1,10 @@
+// MAGICBROWSER-X - pagina.js (0.8.8, 20/12/2026, richiesta Daniel: foto WhatsApp dei clienti negli ordini): comando wafoto.
+//   wafoto TESTO=cellulare (+39...) = legge la chat WhatsApp di quel cellulare dall'API del back office Pienissimo (stessa richiesta
+//   della pagina, stesso login: Authorization e parametri presi dalle richieste a pnsapi.io fatte dalla pagina) e cerca i messaggi foto;
+//   N "scarica" = scarica anche la prima foto (tenuta in memoria, ne esce solo la dimensione). Lavora in background:
+//   subito risponde "partito", poi wafoto TESTO "esito" = risultato. Il token non esce mai.
 // MAGICBROWSER-X - pagina.js (0.8.7, 13/12/2026: clic per testo preferisce l'elemento non coperto, es. il Conferma del 2° dialogo) (0.8.6, 13/12/2026: comando tocca x,y e type nel campo attivo, per VISUAL ROBOT) (0.8.5, 12/12/2026: comando pulisci) (0.8.4, 12/12/2026: click N con TESTO "semplice" o "tocco") (0.8.3, 11/12/2026: clic per testo, vedi perTesto) (0.8.2, 10/12/2026): nelle intestazioni un token senza date esce "(nascosto, senza data, N caratteri)";
-//   la risposta di rete comincia con "[pagina 0.8.7]" per sapere che versione gira sul telefono.
+//   la risposta di rete comincia con "[pagina 0.8.8]" per sapere che versione gira sul telefono.
 // 0.8.1 ( 10/12/2026, richiesta utente: sapere quanto dura la sessione del back office):
 //   un token JWT nascosto esce come "(nascosto, creato GG/MM/AAAA hh:mm, scade GG/MM/AAAA hh:mm)": solo le date, mai il token.
 // 0.8, 10/12/2026, richiesta utente: vedere le richieste che la pagina manda al server, per rifarle da un trigger Google):
@@ -15,7 +20,7 @@
 // 0.4, 06/12/2026: campi e pulsanti per nome, attesa automatica (ABX.pronta), attendi testo, tendine, key senza campo.
 //   0.3: testi visibili tra gli elementi; scroll dei riquadri interni. 0.2: div/li cliccabili, click per testo). Si inietta nella WebView di APPINSTALL-X (evaluateJavascript).
 // ABX.leggi()  -> {url, titolo, elementi:[{n, tag, tipo, testo, valore, x, y, w, h, sel (solo caselle: true se spuntata)}], pw:true se il focus e su una password}
-// ABX.esegui(c) -> esegue un comando {cmd:'click'|'type'|'key'|'scroll'|'goto'|'back'|'scrivi'|'indica'|'chat'|'rete', n, testo, dir} e risponde {ok, msg}
+// ABX.esegui(c) -> esegue un comando {cmd:'click'|'type'|'key'|'scroll'|'goto'|'back'|'scrivi'|'indica'|'chat'|'rete'|'wafoto', n, testo, dir} e risponde {ok, msg}
 //   n = numero dell'elemento (dall'ultima lettura) OPPURE il nome del campo/pulsante (es. "Telefono"): il nome vale anche dopo che la pagina cambia.
 //   type senza n: testo "Nome campo :: valore". Su una tendina (select) sceglie la voce che contiene il testo.
 // ABX.pronta() -> {ms: millisecondi dall'ultima modifica della pagina, rs: document.readyState}   ABX.trova(t) -> true se il testo e visibile
@@ -24,6 +29,59 @@
   if (window.ABX) return;
   var ELEM = [], ULTIMA = Date.now();
   // ---------- rete (0.8): registro delle richieste fetch/XHR partite dopo l'apertura della pagina ----------
+  // 0.8.8: login e parametri fissi del back office (dalle richieste della pagina a pnsapi.io), per wafoto.
+  var PNS = { auth: null, q: null }, WAF = { stato: 'mai partito' };
+  function pnsUrl(u) {
+    try {
+      var x = new URL(u, location.href); if (!/pnsapi\.io$/i.test(x.hostname)) return;
+      var q = new URLSearchParams(); x.searchParams.forEach(function (v, k) { if (!/^(contatto|mediaId|codCliente)$/.test(k)) q.set(k, v); });
+      if (q.get('schema') && q.get('cod_univoco_login')) PNS.q = q;
+    } catch (er) { }
+  }
+  // Se la pagina non ha ancora fatto richieste: token JWT cercato nella memoria del sito (localStorage/sessionStorage).
+  function pnsAuthMemoria() {
+    var trovato = null;
+    [window.localStorage, window.sessionStorage].forEach(function (st) {
+      try { for (var i = 0; st && i < st.length && !trovato; i++) { var v = String(st.getItem(st.key(i)) || ''); var m = /(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,})/.exec(v); if (m) trovato = 'Bearer ' + m[1]; } } catch (er) { }
+    });
+    return trovato;
+  }
+  function wafoto(tel, scarica) {
+    var auth = PNS.auth || pnsAuthMemoria(), fonte = PNS.auth ? 'richiesta pagina' : 'memoria sito';
+    if (!auth) throw new Error('wafoto: login del back office non trovato (apri una pagina del back office e riprova).');
+    if (!PNS.q) throw new Error('wafoto: parametri del back office non ancora visti (fai fare alla pagina una ricerca, es. Cerca nella pagina WhatsApp).');
+    tel = String(tel).replace(/[\s.-]/g, ''); if (!/^\+?\d{6,15}$/.test(tel)) throw new Error('wafoto: TESTO = cellulare, es. +393331234567');
+    if (tel.charAt(0) !== '+') tel = '+39' + tel;
+    var H = { Authorization: /^Bearer\s/i.test(auth) ? auth : auth, Accept: 'application/json, text/plain, */*' }, base = 'https://backoffice.pnsapi.io/v4/backoffice/whatsapp/';
+    var u = base + 'getConversation?contatto=' + encodeURIComponent(JSON.stringify({ id_cliente_lista: null, telefono: tel, email: null })) + '&' + PNS.q.toString();
+    WAF = { stato: 'in corso', tel: tel, login: fonte, ora: ora() };
+    fetch(u, { headers: H }).then(function (r) { WAF.codice = r.status; return r.text(); }).then(function (t) {
+      var a; try { a = JSON.parse(t); } catch (er) { WAF.stato = 'risposta non JSON: ' + oscuraTesto(t, 300); return; }
+      if (!Array.isArray(a)) a = (a && (a.data || a.messaggi || a.result)) || [];
+      var chiavi = {}, foto = [];
+      a.forEach(function (m) {
+        Object.keys(m || {}).forEach(function (k) { chiavi[k] = 1; });
+        var s = JSON.stringify(m || {});
+        if (/image|immagin|media/i.test(s.replace(/"testo":"(\\.|[^"\\])*"/g, ''))) {
+          var o = {}; Object.keys(m).forEach(function (k) { if (k !== 'testo') o[k] = typeof m[k] === 'string' ? m[k].slice(0, 120) : m[k]; });
+          foto.push(oscura(o));
+        }
+      });
+      WAF.messaggi = a.length; WAF.campi = Object.keys(chiavi); WAF.foto = foto.slice(-5); WAF.stato = 'letto';
+      if (!scarica || !foto.length) return;
+      var f = foto[foto.length - 1], mid = null;
+      Object.keys(f).forEach(function (k) { if (!mid && /media/i.test(k) && /^\d{6,}$/.test(String(f[k]))) mid = String(f[k]); });
+      if (!mid) { WAF.stato = 'letto, mediaId non riconosciuto'; return; }
+      var q = new URLSearchParams(PNS.q.toString()); q.set('codCliente', q.get('localiSelezionati') || '');
+      WAF.stato = 'scarico ' + mid;
+      return fetch(base + 'downloadMedia?mediaId=' + encodeURIComponent(mid) + '&' + q.toString(), { headers: H }).then(function (r) { WAF.codiceFoto = r.status; return r.blob(); }).then(function (b) {
+        WAF.fotoTipo = b.type; WAF.fotoByte = b.size; WAF.stato = 'foto scaricata (in memoria)';
+        var rd = new FileReader(); rd.onload = function () { WAF.dati = rd.result; }; rd.readAsDataURL(b);
+      });
+    }).catch(function (e) { WAF.stato = 'errore: ' + String(e && e.message || e); });
+    return 'partito (' + tel + ', login da ' + fonte + ')';
+  }
+  function wafotoEsito() { var o = {}; Object.keys(WAF).forEach(function (k) { if (k !== 'dati') o[k] = WAF[k]; }); return '[pagina 0.8.8] ' + JSON.stringify(o).slice(0, 20000); }
   var RETE = [], SEGRETO = /pass|pwd|token|secret|segret|auth|cookie|session|sessione|bearer|jwt|apikey|api_key|chiave|otp|codice_verifica/i;
   function dataTok(sec) { var d = new Date(sec * 1000), z = function (n) { return ('0' + n).slice(-2); }; return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()); }
   // Valore segreto -> "(nascosto)"; se e un JWT con date, aggiunge solo creazione/scadenza (0.8.1).
@@ -80,11 +138,13 @@
         try {
           var req = typeof Request !== 'undefined' && inp instanceof Request ? inp : null;
           x.url = oscuraUrl(req ? req.url : String(inp));
+          pnsUrl(req ? req.url : String(inp));
           x.metodo = String((init && init.method) || (req && req.method) || 'GET').toUpperCase();
           var h = {}, hh = (init && init.headers) || (req && req.headers);
           if (hh && typeof hh.forEach === 'function' && !Array.isArray(hh)) hh.forEach(function (v, k) { h[k] = v; });
           else if (Array.isArray(hh)) hh.forEach(function (p) { h[p[0]] = p[1]; });
           else if (hh) Object.keys(hh).forEach(function (k) { h[k] = hh[k]; });
+          if (/pnsapi\.io/i.test(req ? req.url : String(inp))) Object.keys(h).forEach(function (k) { if (/^authorization$/i.test(k)) PNS.auth = h[k]; });
           x.intest = intestazioni(h);
           x.invio = oscuraTesto(init && init.body, 3000);
           segna(x);
@@ -101,8 +161,8 @@
     }
     if (window.XMLHttpRequest) {
       var XP = XMLHttpRequest.prototype, O0 = XP.open, S0 = XP.send, H0 = XP.setRequestHeader;
-      XP.open = function (m, u) { try { this.__abx = { ora: ora(), tipo: 'xhr', metodo: String(m || 'GET').toUpperCase(), url: oscuraUrl(u), invio: '', intest: {} }; } catch (er) { } return O0.apply(this, arguments); };
-      XP.setRequestHeader = function (k, v) { try { if (this.__abx) this.__abx.intest[k] = SEGRETO.test(k) ? nascosto(v, true) : String(v).slice(0, 200); } catch (er) { } return H0.apply(this, arguments); };
+      XP.open = function (m, u) { try { this.__abxPns = /pnsapi\.io/i.test(String(u)); pnsUrl(String(u)); this.__abx = { ora: ora(), tipo: 'xhr', metodo: String(m || 'GET').toUpperCase(), url: oscuraUrl(u), invio: '', intest: {} }; } catch (er) { } return O0.apply(this, arguments); };
+      XP.setRequestHeader = function (k, v) { try { if (this.__abxPns && /^authorization$/i.test(k)) PNS.auth = v; if (this.__abx) this.__abx.intest[k] = SEGRETO.test(k) ? nascosto(v, true) : String(v).slice(0, 200); } catch (er) { } return H0.apply(this, arguments); };
       XP.send = function (b) {
         var q = this, x = q.__abx;
         try {
@@ -120,13 +180,13 @@
   // ESITO del comando rete: righe leggibili, al massimo ~20000 caratteri (le piu recenti restano).
   function rete(testo) {
     if (/^svuota/i.test(String(testo || '').trim())) { var n0 = RETE.length; RETE.length = 0; return 'svuotato (' + n0 + ' richieste)'; }
-    if (!RETE.length) return '[pagina 0.8.7] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
+    if (!RETE.length) return '[pagina 0.8.8] nessuna richiesta registrata (solo fetch/XHR partite dopo l\'apertura della pagina)';
     var righe = RETE.map(function (x, i) {
       return '#' + (i + 1) + ' ' + x.ora + ' ' + x.tipo + ' ' + x.metodo + ' ' + x.url + ' -> ' + (x.codice == null ? '(in corso)' : x.codice) +
         '\n  intestazioni: ' + JSON.stringify(x.intest) + '\n  invio: ' + (x.invio || '(vuoto)') + '\n  risposta: ' + (x.risposta == null ? '(non arrivata)' : x.risposta || '(vuota)');
     });
-    var out = '[pagina 0.8.7]\n' + righe.join('\n');
-    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.7] (piu vecchie tolte)\n' + righe.join('\n'); }
+    var out = '[pagina 0.8.8]\n' + righe.join('\n');
+    while (out.length > 20000 && righe.length > 1) { righe.shift(); out = '[pagina 0.8.8] (piu vecchie tolte)\n' + righe.join('\n'); }
     return out.slice(0, 20000);
   }
   // Attesa automatica: ora dell'ultima modifica della pagina (nodi e testi; gli attributi no, cambiano di continuo con le animazioni).
@@ -345,6 +405,7 @@
       c = c || {};
       var n = c.n, nome = null, testo = c.testo == null ? '' : String(c.testo), e = null;
       if (c.cmd === 'rete') return { ok: true, msg: rete(testo) };
+      if (c.cmd === 'wafoto') return { ok: true, msg: /^esito$/i.test(testo.trim()) ? wafotoEsito() : wafoto(testo, /^scarica$/i.test(String(n || '').trim())) };
       if (c.cmd === 'scrivi' || c.cmd === 'chat') {
         var sec = Number(n) > 0 ? Math.min(600, Number(n)) : 0;
         if (c.cmd === 'scrivi' && !testo.trim()) throw new Error('scrivi: serve il TESTO del messaggio.');
