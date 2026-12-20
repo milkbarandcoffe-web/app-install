@@ -379,6 +379,8 @@ public class BrowserActivity extends Activity {
         addContentView(velo, new FrameLayout.LayoutParams(-1, -1));
       }
       velo.setText("ALLARME ROBOT\n\n" + perche + "\n\nTocca per spegnere");
+      velo.setBackgroundColor(0xEED50000);
+      velo.clearAnimation();
       velo.setVisibility(View.VISIBLE);
       velo.bringToFront();
       if (!allarmeSuona) {
@@ -408,7 +410,7 @@ public class BrowserActivity extends Activity {
     } else {
       try { if (suono != null) suono.stop(); } catch (Exception e) { }
       suono = null;
-      if (velo != null) velo.setVisibility(View.GONE);
+      if (velo != null) { velo.clearAnimation(); velo.setVisibility(View.GONE); }
       allarmeSuona = false;
       allarmeDaPonte = false;
     }
@@ -967,6 +969,16 @@ public class BrowserActivity extends Activity {
         String t = testo.trim().toLowerCase();
         if (t.equals("suona") || t.equals("on")) { allarme(true, "Allarme suonato da Daniel", true); fine(c, true, "allarme acceso"); }
         else if (t.equals("spento") || t.equals("off")) { allarme(false, "", true); fine(c, true, "allarme spento"); }
+        // 20/12/2026 (Daniel, foto WhatsApp): TESTO "foto|<scritta>" = velo ARANCIO lampeggiante con la scritta, finche qualcuno lo tocca.
+        else if (t.startsWith("foto|")) {
+          allarme(true, "", true);
+          velo.setText(testo.trim().substring(5) + "\n\nTocca per spegnere");
+          velo.setBackgroundColor(0xEEFF8F00);
+          android.view.animation.AlphaAnimation lamp = new android.view.animation.AlphaAnimation(1f, 0.35f);
+          lamp.setDuration(600); lamp.setRepeatMode(android.view.animation.Animation.REVERSE); lamp.setRepeatCount(android.view.animation.Animation.INFINITE);
+          velo.startAnimation(lamp);
+          fine(c, true, "avviso foto acceso");
+        }
         else if (t.equals("auto-si") || t.equals("auto-no")) { prefs.edit().putBoolean("allarmeAuto", t.equals("auto-si")).apply(); fine(c, true, "allarme automatico " + (t.equals("auto-si") ? "acceso" : "spento")); }
         else fine(c, false, "allarme: TESTO suona, spento, auto-si o auto-no");
         return;
