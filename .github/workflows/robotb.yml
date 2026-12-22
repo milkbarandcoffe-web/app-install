@@ -2,7 +2,7 @@ name: Compila ROBOT CONTROLLORE
 
 # ROBOT CONTROLLORE (22/12/2026, richiesta Daniel): APK a parte (cartella robotb/, progetto Gradle separato).
 # A ogni push: regole provate, i due APK insieme su un telefono simulato con blocchi finti, poi APK firmato.
-# Solo su main pubblica nella release "robot-b" (link fisso): da li lo installa il robot browser e poi si aggiorna da solo.
+# Solo su main pubblica nella release "robot-b" (link fisso): da li lo installa il robot browser e lo tiene aggiornato.
 on:
   push:
     paths: ['robotb/**', 'app/**', '.github/workflows/robotb.yml']
@@ -37,7 +37,7 @@ jobs:
       - name: Regole e APK di prova
         run: |
           gradle -p robotb testDebugUnitTest assembleDebug --no-daemon --stacktrace
-          gradle assembleDebug --no-daemon --stacktrace -PappId=dz-app -PappNome=APPINSTALL-X -PappUnico=true
+          gradle assembleDebug --no-daemon --stacktrace -PappId=dz-app -PappNome=APPINSTALL-X -PappUnico=true -PverCode=9999   # alto: nella prova non deve aggiornarsi dalla release vera
       - name: Accelerazione del telefono simulato
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

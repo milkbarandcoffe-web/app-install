@@ -54,7 +54,7 @@ public class Aggiornamento extends BroadcastReceiver {
         String[] r = release(BuildConfig.APP_ID);
         String mia = Guardiano.versione(g);
         if (r == null) { stato = "versione online non letta"; return; }
-        if (!MainActivity.piuNuova(r[0], mia)) { stato = "aggiornato (" + mia + ")"; return; }
+        if (!MainActivity.piuNuova(r[0], mia)) { stato = "aggiornato (" + mia + ")"; controllore(g, false); return; }
         // Il browser sta facendo un lavoro (ordine, remind): si aspetta. Al massimo 10 minuti, poi si riprova al giro dopo.
         for (int i = 0; i < 60; i++) {
           BrowserActivity b = BrowserActivity.attiva;
@@ -106,19 +106,24 @@ public class Aggiornamento extends BroadcastReceiver {
 
   // 22/12/2026 (Daniel: "uno installa l'altro"): il robot browser scarica e installa il ROBOT CONTROLLORE (release robot-b dello stesso
   // repo). Comando VG installa_controllore. La conferma di Android la preme il guardiano, come per gli aggiornamenti.
+  // Dopo la prima volta lo tiene aggiornato qui, ogni 3 ore insieme al resto: il controllore non ha bisogno di permessi in piu.
   static void installaControllore(Context c) {
     if (inCorso()) { stato = "controllore: aspetto la fine di un altro aggiornamento, riprova"; return; }
     lavora = true;
-    new Thread(() -> {
-      try {
-        String[] r = release("robot-b");
-        if (r == null) { stato = "controllore: versione online non letta"; return; }
-        stato = "controllore: scarico la versione " + r[0];
-        installa(c, r[1], Guardiano.CONTROLLORE);
-        stato = "controllore: installo la versione " + r[0];
-      } catch (Exception e) { stato = "controllore non installato: " + e.getMessage(); }
-      finally { lavora = false; }
-    }).start();
+    new Thread(() -> { try { controllore(c, true); } finally { lavora = false; } }).start();
+  }
+  // obbligo = anche se non c'e ancora o e gia aggiornato.
+  static void controllore(Context c, boolean obbligo) {
+    String mio = "";
+    try { mio = c.getPackageManager().getPackageInfo(Guardiano.CONTROLLORE, 0).versionName; } catch (Exception e) { if (!obbligo) return; }
+    try {
+      String[] r = release("robot-b");
+      if (r == null) { if (obbligo) stato = "controllore: versione online non letta"; return; }
+      if (!obbligo && !MainActivity.piuNuova(r[0], mio)) return;
+      stato = "controllore: scarico la versione " + r[0];
+      installa(c, r[1], Guardiano.CONTROLLORE);
+      stato = "controllore: installo la versione " + r[0];
+    } catch (Exception e) { stato = "controllore non installato: " + e.getMessage(); }
   }
 
   static volatile long confermaFino = 0; // fino a quando (elapsedRealtime) si puo premere Aggiorna/Installa: lo legge il controllore

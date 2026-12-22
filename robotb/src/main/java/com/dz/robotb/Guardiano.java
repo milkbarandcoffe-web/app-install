@@ -6,6 +6,7 @@
 //     forza (RobotFreno) o riavvia il telefono. Le regole e i minuti stanno in Sorveglia.java. Lavora anche senza internet;
 //   - ponte: stesso cmd "guardia" di prima (foglio COMANDI righe VG-..., GB_VIVO, GB_SALUTE, foto, giro ordini di ROBOT-X 0.5.11).
 // Il ponte vuole l'accesso Google: i cookie li passa il robot browser; qui resta l'ultima copia, cifrata (Cassaforte.java).
+// Anche gli aggiornamenti: li scarica e installa il robot browser (Aggiornamento.java), che ha gia il permesso; qui si preme la conferma.
 // Senza il controllore, dopo 2 minuti riprende da solo il guardiano vecchio dentro APPINSTALL-X (riserva).
 package com.dz.robotb;
 
@@ -113,7 +114,6 @@ public class Guardiano extends AccessibilityService {
       if (s.risponde && s.robot != robot) { robot = s.robot; prefs.edit().putBoolean("robot", robot).apply(); }
       if (!s.risponde) s.robot = robot;         // non risponde: vale l'ultima cosa che si sa
       tieniSveglio(robot);
-      if (robot) Aggiorna.forseControlla(this);
       if (SystemClock.elapsedRealtime() < premiFino) h.post(this::premiInstalla);
       long ora = SystemClock.elapsedRealtime();
       Sorveglia.Azione a = regole.passo(ora, System.currentTimeMillis(), s, ponteOk > 0 && ora - ponteOk < 90000, rete());
@@ -234,7 +234,7 @@ public class Guardiano extends AccessibilityService {
     corpo.put("browser", !s.risponde ? "bloccato" : !s.aperto ? "chiuso" : s.lavora ? "lavora" : "libero");
     long g = regole.guastoDaMs(ora);
     corpo.put("agg", ((g > 0 ? "browser fermo da " + g / 60000 + " min. " : "") + (nota.isEmpty() ? "" : "Ultimo intervento: " + nota + ". ")
-      + aggBrowser + (Aggiorna.stato.isEmpty() ? "" : " Controllore: " + Aggiorna.stato)).replace('|', '/').trim());
+      + aggBrowser).replace('|', '/').trim());
     JSONArray mandati;
     synchronized (esiti) { mandati = new JSONArray(esiti.toString()); while (esiti.length() > 0) esiti.remove(0); }
     if (mandati.length() > 0) corpo.put("esiti", mandati);
@@ -353,7 +353,7 @@ public class Guardiano extends AccessibilityService {
         case "riavvia": filoSorveglia.execute(() -> riapri(a, false)); return;
         case "riavvia_app": filoSorveglia.execute(() -> riapri(a, true)); return;
         case "aggiorna_app": filoSorveglia.execute(() -> esito(a, chiediAlBrowser("aggiorna", null, 8000) != null, "controllo aggiornamento del robot browser")); return;
-        case "aggiorna_controllore": esito(a, true, "controllo aggiornamento del controllore"); Aggiorna.controlla(this); return;
+        case "aggiorna_controllore": filoSorveglia.execute(() -> esito(a, chiediAlBrowser("aggiorna_controllore", null, 8000) != null, "chiesto al robot browser di aggiornarmi")); return;
         case "riavvia_telefono": riavviaTelefono(a); return;
         case "lista_app": esito(a, true, listaApp()); return;
         case "disattiva_app": disattivaApp(a, t); return;
