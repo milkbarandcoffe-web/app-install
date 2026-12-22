@@ -5,7 +5,7 @@ name: Compila ROBOT WEBCAM
 # Solo su main pubblica nella release "robot-webcam": da li la installa e la tiene aggiornata il robot browser.
 on:
   push:
-    paths: ['webcam/**', 'robotb/src/main/java/**', '.github/workflows/webcam.yml']
+    paths: ['webcam/**', 'robotb/src/main/java/**', 'robotb/prova/ponte.py', '.github/workflows/webcam.yml']
   workflow_dispatch:
 
 permissions:

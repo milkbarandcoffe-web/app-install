@@ -42,7 +42,7 @@ class H(BaseHTTPRequestHandler):
         b.pop("foto", None)
         b.pop("elementi", None)
         with open(os.path.join(D, "ponte.log"), "a") as o:
-            o.write(json.dumps({"t": time.time(), **b}) + "\n")
+            o.write(json.dumps({**b, "t": time.time()}) + "\n")
         self._manda(json.dumps(r), "application/json")
 
     def log_message(self, *a):
