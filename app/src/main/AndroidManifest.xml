@@ -3,6 +3,9 @@
   xmlns:tools="http://schemas.android.com/tools">
 
   <uses-permission android:name="android.permission.INTERNET" />
+  <!-- 22/12/2026: ROBOT CONTROLLORE (APK separato, cartella robotb/): solo le app con la stessa firma si parlano -->
+  <permission android:name="com.dz.permission.ROBOT" android:protectionLevel="signature" />
+  <uses-permission android:name="com.dz.permission.ROBOT" />
   <!-- Aggiorna APPINSTALL-X: installa la versione nuova dentro l'app -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <!-- MAGICBROWSER-X modalita chiuso: servizio in primo piano mentre il browser e condiviso con Claude -->
@@ -24,6 +27,7 @@
     <package android:name="com.android.chrome" />
     <package android:name="com.anthropic.claude" />
     <package android:name="com.anydesk.anydeskandroid" />
+    <package android:name="com.dz.robotb" />
     <intent>
       <action android:name="android.intent.action.VIEW" />
       <data android:scheme="https" />
@@ -64,7 +68,8 @@
     <activity
       android:name=".BrowserActivity"
       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
-      android:exported="false"
+      android:exported="true"
+      android:permission="com.dz.permission.ROBOT"
       android:windowSoftInputMode="adjustResize" />
 
     <!-- ROBOT-X: riapre il browser robot dopo un riavvio o un aggiornamento dell'app -->
@@ -104,5 +109,18 @@
     <receiver
       android:name=".Aggiornamento"
       android:exported="false" />
+
+    <!-- 22/12/2026: segnale di vita per il ROBOT CONTROLLORE e chiusura d'emergenza (processo a parte: va anche col browser bloccato) -->
+    <provider
+      android:name=".RobotStato"
+      android:authorities="${applicationId}.robot"
+      android:exported="true"
+      android:permission="com.dz.permission.ROBOT" />
+    <provider
+      android:name=".RobotFreno"
+      android:authorities="${applicationId}.freno"
+      android:exported="true"
+      android:permission="com.dz.permission.ROBOT"
+      android:process=":freno" />
   </application>
 </manifest>

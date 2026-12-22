@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
+
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- comando lista_app (elenco delle app del telefono robot). APK fuori dal Play Store. -->
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+  <!-- Porta verso il robot browser: solo tra app con la stessa firma. Dichiarata in tutte e due, cosi l'ordine di installazione non conta. -->
+  <permission android:name="com.dz.permission.ROBOT" android:protectionLevel="signature" />
+  <uses-permission android:name="com.dz.permission.ROBOT" />
+
+  <application
+    android:allowBackup="false"
+    android:icon="@mipmap/ic_launcher"
+    android:label="ROBOT CONTROLLORE"
+    android:theme="@style/Tema">
+    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <service
+      android:name=".Guardiano"
+      android:exported="true"
+      android:label="ROBOT CONTROLLORE"
+      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data android:name="android.accessibilityservice" android:resource="@xml/robot_b" />
+    </service>
+  </application>
+</manifest>

@@ -38,23 +38,23 @@ public class Aggiornamento extends BroadcastReceiver {
   static boolean inCorso() { return lavora || (iniziato > 0 && SystemClock.elapsedRealtime() - iniziato < 5 * 60 * 1000L); }
 
   // Dal giro del robot B: al massimo ogni 3 ore, solo se il ponte lo permette (IMPOSTAZIONI APK_AUTO, di base si).
-  static void forseControlla(Guardiano g) {
-    if (!g.apkAuto) return;
+  static void forseControlla(Context g, boolean permesso) {
+    if (!permesso) return;
     long ora = SystemClock.elapsedRealtime();
     if (ultimoControllo != 0 && ora - ultimoControllo < OGNI_MS) return;
     controlla(g, false);
   }
 
-  static void controlla(Guardiano g, boolean subito) {
+  static void controlla(Context g, boolean subito) {
     if (lavora) return;
     lavora = true;
     ultimoControllo = SystemClock.elapsedRealtime();
     new Thread(() -> {
       try {
-        String[] r = release();
+        String[] r = release(BuildConfig.APP_ID);
         String mia = Guardiano.versione(g);
         if (r == null) { stato = "versione online non letta"; return; }
-        if (!MainActivity.piuNuova(r[0], mia)) { stato = "aggiornato (" + mia + ")"; return; }
+        if (!MainActivity.piuNuova(r[0], mia)) { stato = "aggiornato (" + mia + ")"; controllore(g, false); return; }
         // Il browser sta facendo un lavoro (ordine, remind): si aspetta. Al massimo 10 minuti, poi si riprova al giro dopo.
         for (int i = 0; i < 60; i++) {
           BrowserActivity b = BrowserActivity.attiva;
@@ -66,7 +66,7 @@ public class Aggiornamento extends BroadcastReceiver {
         if (b != null && b.eseguo) { ultimoControllo = SystemClock.elapsedRealtime() - OGNI_MS + 15 * 60 * 1000L; return; }
         stato = "scarico la versione " + r[0];
         iniziato = SystemClock.elapsedRealtime();
-        installa(g, r[1]);
+        installa(g, r[1], g.getPackageName());
         stato = "installo la versione " + r[0];
       } catch (Exception e) {
         stato = "aggiornamento non riuscito: " + e.getMessage();
@@ -77,9 +77,9 @@ public class Aggiornamento extends BroadcastReceiver {
   }
 
   // {versione, link dell'APK} dalla release GitHub (tag = APP_ID), come MainActivity.releaseOnline.
-  static String[] release() {
+  static String[] release(String tag) {
     try {
-      HttpURLConnection c = (HttpURLConnection) new URL(MainActivity.URL_REL + Uri.encode(BuildConfig.APP_ID)).openConnection();
+      HttpURLConnection c = (HttpURLConnection) new URL(MainActivity.URL_REL + Uri.encode(tag)).openConnection();
       c.setConnectTimeout(15000);
       c.setReadTimeout(15000);
       c.setRequestProperty("Accept", "application/vnd.github+json");
@@ -104,7 +104,31 @@ public class Aggiornamento extends BroadcastReceiver {
     } catch (Exception e) { return null; }
   }
 
-  static void installa(Context ctx, String url) throws Exception {
+  // 22/12/2026 (Daniel: "uno installa l'altro"): il robot browser scarica e installa il ROBOT CONTROLLORE (release robot-b dello stesso
+  // repo). Comando VG installa_controllore. La conferma di Android la preme il guardiano, come per gli aggiornamenti.
+  // Dopo la prima volta lo tiene aggiornato qui, ogni 3 ore insieme al resto: il controllore non ha bisogno di permessi in piu.
+  static void installaControllore(Context c) {
+    if (inCorso()) { stato = "controllore: aspetto la fine di un altro aggiornamento, riprova"; return; }
+    lavora = true;
+    new Thread(() -> { try { controllore(c, true); } finally { lavora = false; } }).start();
+  }
+  // obbligo = anche se non c'e ancora o e gia aggiornato.
+  static void controllore(Context c, boolean obbligo) {
+    String mio = "";
+    try { mio = c.getPackageManager().getPackageInfo(Guardiano.CONTROLLORE, 0).versionName; } catch (Exception e) { if (!obbligo) return; }
+    try {
+      String[] r = release("robot-b");
+      if (r == null) { if (obbligo) stato = "controllore: versione online non letta"; return; }
+      if (!obbligo && !MainActivity.piuNuova(r[0], mio)) return;
+      stato = "controllore: scarico la versione " + r[0];
+      installa(c, r[1], Guardiano.CONTROLLORE);
+      stato = "controllore: installo la versione " + r[0];
+    } catch (Exception e) { stato = "controllore non installato: " + e.getMessage(); }
+  }
+
+  static volatile long confermaFino = 0; // fino a quando (elapsedRealtime) si puo premere Aggiorna/Installa: lo legge il controllore
+
+  static void installa(Context ctx, String url, String pacchetto) throws Exception {
     HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
     c.setInstanceFollowRedirects(true);
     c.setConnectTimeout(15000);
@@ -115,7 +139,7 @@ public class Aggiornamento extends BroadcastReceiver {
     long tot = c.getContentLengthLong();
     PackageInstaller pi = ctx.getPackageManager().getPackageInstaller();
     PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-    sp.setAppPackageName(ctx.getPackageName());
+    sp.setAppPackageName(pacchetto);
     if (Build.VERSION.SDK_INT >= 31) sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
     int id = pi.createSession(sp);
     PackageInstaller.Session s = pi.openSession(id);
@@ -148,6 +172,7 @@ public class Aggiornamento extends BroadcastReceiver {
       if (conferma == null) { stato = "Android chiede la conferma ma non la apre"; return; }
       Guardiano g = Guardiano.attivo;
       if (g != null) g.aspettaInstalla();
+      confermaFino = SystemClock.elapsedRealtime() + 2 * 60 * 1000L;
       stato = "Android chiede la conferma: la preme il robot B";
       try { ctx.startActivity(conferma.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
       catch (Exception e) { stato = "finestra di conferma non aperta: " + e.getMessage(); }

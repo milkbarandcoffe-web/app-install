@@ -78,7 +78,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class BrowserActivity extends Activity {
-  static BrowserActivity attiva; // per lo STOP della notifica (AbxServizio)
+  static volatile BrowserActivity attiva; // per lo STOP della notifica (AbxServizio)
   static final int SFONDO = 0xFF0E1A2B, AZZURRO = 0xFF4FC3F7, ROSSO = 0xFFD32F2F, GRIGIO = 0xFF37474F;
   // Zoom con due dita anche sui siti che lo bloccano (meta viewport con user-scalable=no o maximum-scale=1).
   static final String ZOOM = "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}"
@@ -94,7 +94,8 @@ public class BrowserActivity extends Activity {
   Button bCondividi, bStop, bDesktop;
   TextView sopra;
   String pagina = "";
-  boolean condividi = false, chiedo = false, statoDaMandare = false, carica = false;
+  volatile boolean condividi = false; // letto anche da RobotStato (ROBOT CONTROLLORE)
+  boolean chiedo = false, statoDaMandare = false, carica = false;
   volatile boolean eseguo = false; // letto anche dal filo di Aggiornamento (robot B)
   JSONObject corrente = null;
   long ultimoPasso = 0; // 17/12/2026: ultimo segno di avanzamento dei comandi (guardia contro il robot appeso)
@@ -118,6 +119,7 @@ public class BrowserActivity extends Activity {
     if (versione(salvata) > versione(pagina)) pagina = salvata;
     h.postDelayed(aggiornaPagina, 5000);
     attiva = this;
+    vivoGiro = vivoPagina = vivoPonte = SystemClock.elapsedRealtime();
     Intent in = getIntent();
     if (in != null && in.getStringExtra("ponte") != null) prefs.edit().putString("ponte", in.getStringExtra("ponte")).putString("pin", in.getStringExtra("pin"))
       .putBoolean("robot", in.getBooleanExtra("robot", false)).apply();
@@ -271,7 +273,7 @@ public class BrowserActivity extends Activity {
         : "✗ Rientro da solo nel backoffice: tocca e scrivi utente e password"),
       "♪ Suono allarme: " + nomeSuono() + " (tocca per cambiare)",
       // 17/12/2026: robot B (Guardiano.java), da accendere una volta in Accessibilita
-      (Guardiano.attivo != null ? "✓ Robot B acceso (foto e tocchi anche col browser bloccato)" : "✗ Robot B spento: tocca, poi APPINSTALL-X ROBOT B > attiva"),
+      (Guardiano.passivo() ? "✓ Robot controllore acceso (app separata)" : Guardiano.attivo != null ? "✓ Robot B acceso (foto e tocchi anche col browser bloccato)" : "✗ Robot B spento: tocca, poi APPINSTALL-X ROBOT B > attiva"),
       "Esci dalla modalita robot"
     };
     new AlertDialog.Builder(this)
@@ -354,6 +356,7 @@ public class BrowserActivity extends Activity {
   TextView velo;
   void pontoOk() {
     ultimoPonteOk = SystemClock.uptimeMillis();
+    vivoPonte = SystemClock.elapsedRealtime();
     allarmeZittito = false;
     if (allarmeSuona && allarmeDaPonte) allarme(false, "", false);
   }
@@ -788,6 +791,8 @@ public class BrowserActivity extends Activity {
   final Runnable giro = new Runnable() {
     @Override
     public void run() {
+      vivoGiro = SystemClock.elapsedRealtime();
+      try { battitoPagina(); } catch (Exception e) { }
       try { schermoLavoro(); } catch (Exception e) { }
       try { controllaRientro(); } catch (Exception e) { }
       try { controllaAllarme(); } catch (Exception e) { }
@@ -795,6 +800,17 @@ public class BrowserActivity extends Activity {
       h.postDelayed(this, 500);
     }
   };
+
+  // 22/12/2026: segni di vita letti dal ROBOT CONTROLLORE (RobotStato.java). Tre orologi: il giro dell'app, la pagina (ogni 5 s un
+  // calcolo minimo: se la pagina e bloccata la risposta non torna) e l'ultima risposta buona del ponte.
+  static volatile long vivoGiro, vivoPagina, vivoPonte;
+  long ultimaDomandaPagina = 0;
+  void battitoPagina() {
+    long ora = SystemClock.elapsedRealtime();
+    if (ora - ultimaDomandaPagina < 5000) return;
+    ultimaDomandaPagina = ora;
+    web.evaluateJavascript("1", r -> vivoPagina = SystemClock.elapsedRealtime());
+  }
 
   void passo() {
     if (!condividi) return;
