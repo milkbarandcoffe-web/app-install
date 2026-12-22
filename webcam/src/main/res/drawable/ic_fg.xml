@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Macchina fotografica: ROBOT WEBCAM -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="108dp"
+  android:height="108dp"
+  android:viewportWidth="108"
+  android:viewportHeight="108">
+  <path
+    android:fillColor="#FFFFFFFF"
+    android:pathData="M33,42 h9 l4,-6 h16 l4,6 h9 a4,4 0 0 1 4,4 v22 a4,4 0 0 1 -4,4 h-42 a4,4 0 0 1 -4,-4 v-22 a4,4 0 0 1 4,-4 Z" />
+  <path
+    android:fillColor="#FF1565C0"
+    android:pathData="M54,46 A10,10 0 1,1 53.99,46 Z" />
+</vector>

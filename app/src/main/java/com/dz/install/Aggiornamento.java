@@ -54,7 +54,7 @@ public class Aggiornamento extends BroadcastReceiver {
         String[] r = release(BuildConfig.APP_ID);
         String mia = Guardiano.versione(g);
         if (r == null) { stato = "versione online non letta"; return; }
-        if (!MainActivity.piuNuova(r[0], mia)) { stato = "aggiornato (" + mia + ")"; controllore(g, false); return; }
+        if (!MainActivity.piuNuova(r[0], mia)) { stato = "aggiornato (" + mia + ")"; if (!controllore(g, false)) webcam(g, false); return; }
         // Il browser sta facendo un lavoro (ordine, remind): si aspetta. Al massimo 10 minuti, poi si riprova al giro dopo.
         for (int i = 0; i < 60; i++) {
           BrowserActivity b = BrowserActivity.attiva;
@@ -107,23 +107,29 @@ public class Aggiornamento extends BroadcastReceiver {
   // 22/12/2026 (Daniel: "uno installa l'altro"): il robot browser scarica e installa il ROBOT CONTROLLORE (release robot-b dello stesso
   // repo). Comando VG installa_controllore. La conferma di Android la preme il guardiano, come per gli aggiornamenti.
   // Dopo la prima volta lo tiene aggiornato qui, ogni 3 ore insieme al resto: il controllore non ha bisogno di permessi in piu.
-  static void installaControllore(Context c) {
-    if (inCorso()) { stato = "controllore: aspetto la fine di un altro aggiornamento, riprova"; return; }
+  static void installaControllore(Context c) { chiesto("controllore", () -> controllore(c, true)); }
+  // 22/12/2026 (Daniel: webcam per la lievitazione): stessa strada per ROBOT WEBCAM (webcam/, release robot-webcam). Comando VG installa_webcam.
+  static void installaWebcam(Context c) { chiesto("webcam", () -> webcam(c, true)); }
+  static void chiesto(String nome, Runnable r) {
+    if (inCorso()) { stato = nome + ": aspetto la fine di un altro aggiornamento, riprova"; return; }
     lavora = true;
-    new Thread(() -> { try { controllore(c, true); } finally { lavora = false; } }).start();
+    new Thread(() -> { try { r.run(); } finally { lavora = false; } }).start();
   }
-  // obbligo = anche se non c'e ancora o e gia aggiornato.
-  static void controllore(Context c, boolean obbligo) {
+  static boolean controllore(Context c, boolean obbligo) { return compagno(c, "controllore", Guardiano.CONTROLLORE, "robot-b", obbligo); }
+  static boolean webcam(Context c, boolean obbligo) { return compagno(c, "webcam", "com.dz.webcam", "robot-webcam", obbligo); }
+  // obbligo = anche se non c'e ancora o e gia aggiornato. true = installazione partita.
+  static boolean compagno(Context c, String nome, String pacchetto, String tag, boolean obbligo) {
     String mio = "";
-    try { mio = c.getPackageManager().getPackageInfo(Guardiano.CONTROLLORE, 0).versionName; } catch (Exception e) { if (!obbligo) return; }
+    try { mio = c.getPackageManager().getPackageInfo(pacchetto, 0).versionName; } catch (Exception e) { if (!obbligo) return false; }
     try {
-      String[] r = release("robot-b");
-      if (r == null) { if (obbligo) stato = "controllore: versione online non letta"; return; }
-      if (!obbligo && !MainActivity.piuNuova(r[0], mio)) return;
-      stato = "controllore: scarico la versione " + r[0];
-      installa(c, r[1], Guardiano.CONTROLLORE);
-      stato = "controllore: installo la versione " + r[0];
-    } catch (Exception e) { stato = "controllore non installato: " + e.getMessage(); }
+      String[] r = release(tag);
+      if (r == null) { if (obbligo) stato = nome + ": versione online non letta"; return false; }
+      if (!obbligo && !MainActivity.piuNuova(r[0], mio)) return false;
+      stato = nome + ": scarico la versione " + r[0];
+      installa(c, r[1], pacchetto);
+      stato = nome + ": installo la versione " + r[0];
+      return true;
+    } catch (Exception e) { stato = nome + " non installato: " + e.getMessage(); return false; }
   }
 
   static volatile long confermaFino = 0; // fino a quando (elapsedRealtime) si puo premere Aggiorna/Installa: lo legge il controllore

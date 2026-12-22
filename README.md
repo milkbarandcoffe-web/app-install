@@ -17,3 +17,4 @@ APK "NOME install": un APK per ogni app Google Apps Script.
 idea e sviluppo by Daniel Zavan
 
 - ROBOT CONTROLLORE (22/12/2026, `robotb/`, pacchetto `com.dz.robotb`, release `robot-b`): sorveglia il robot browser (BrowserActivity) da un'app separata. Regole e minuti in `Sorveglia.java`; prova sul telefono simulato in `robotb/prova/`. Si installa col comando VG `installa_controllore`.
+- ROBOT WEBCAM (22/12/2026, `webcam/`, pacchetto `com.dz.webcam`, release `robot-webcam`): una foto ogni 5 secondi e, se richiesto, il suono dal telefono robot verso ORDINI-X (Webcam.gs), solo mentre la pagina ROBOT > WEBCAM è aperta. La accende il controllore (comando VG `webcam`, testo `link|gettone`) quando il robot browser è libero. Si installa col comando VG `installa_webcam`; i permessi si danno una volta dalla sua pagina. Prova sul telefono simulato in `webcam/prova/`.

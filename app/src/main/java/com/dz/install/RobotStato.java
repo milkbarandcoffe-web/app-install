@@ -28,6 +28,7 @@ public class RobotStato extends ContentProvider {
     }
     if ("aggiorna".equals(metodo)) { Aggiornamento.controlla(c, true); return r; }
     if ("aggiorna_controllore".equals(metodo)) { Aggiornamento.installaControllore(c); return r; }
+    if ("installa_webcam".equals(metodo)) { Aggiornamento.installaWebcam(c); return r; }
     if (!"stato".equals(metodo)) throw new IllegalArgumentException("metodo non previsto");
 
     SharedPreferences p = c.getSharedPreferences("abx", Context.MODE_PRIVATE);
