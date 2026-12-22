@@ -117,6 +117,13 @@ try:
     print("TUTTO OK", flush=True)
 finally:
     server.kill()
-    open(os.path.join(D, "logcat.txt"), "w").write(adb("logcat", "-d", ok=False))
+    log = adb("logcat", "-d", ok=False)
+    open(os.path.join(D, "logcat.txt"), "w").write(log)
+    print("--- registro del telefono (righe dei due APK)")
+    chi = ("ROBOTB", "robotb", "dz.install", "AndroidRuntime", "com.dz.")
+    print("\n".join([x[:300] for x in log.splitlines() if any(c in x for c in chi)][-150:]))
+    print("--- davanti:", sh("dumpsys activity activities | grep -E 'ResumedActivity'", ok=False))
+    print("--- accessibilita:", sh("dumpsys accessibility | grep -iE 'bound services|enabled services|binding|crashed'", ok=False))
+    print("--- chiamate al ponte:", len(ponte()), [x.get("cmd") for x in ponte()][-20:], flush=True)
     with open(os.path.join(D, "schermo.png"), "wb") as o:
         o.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
