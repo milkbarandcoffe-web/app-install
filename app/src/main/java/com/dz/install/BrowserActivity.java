@@ -192,6 +192,10 @@ public class BrowserActivity extends Activity {
       }
     });
     mezzo.addView(web, new FrameLayout.LayoutParams(-1, -1));
+    dito = new android.widget.ImageView(this);
+    dito.setImageResource(R.drawable.impronta);
+    dito.setVisibility(View.GONE);
+    mezzo.addView(dito, new FrameLayout.LayoutParams(-2, -2));
     sopra = new TextView(this);
     sopra.setBackgroundColor(0xE0000000);
     sopra.setTextColor(AZZURRO);
@@ -879,10 +883,38 @@ public class BrowserActivity extends Activity {
     });
   }
 
+  // 23/12/2026 (Daniel: "un'improntina digitalina piccolina che tocca", per divertimento): dove il robot clicca compare per un attimo.
+  // Sta sopra la pagina, non dentro: la pagina non cambia (testi e attesa automatica) e i tocchi passano. Punto = frazioni della pagina visibile.
+  static final long IMPRONTA_MS = BuildConfig.DEBUG ? 6000 : 700;   // nella prova resta di piu, per vederla
+  android.widget.ImageView dito;
+  final Runnable viaImpronta = () -> dito.setVisibility(View.GONE);
+  void mostraImpronta(JSONArray p) {
+    if (p == null || p.length() != 2) return;
+    double x = p.optDouble(0), y = p.optDouble(1);
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
+    android.graphics.drawable.Drawable d = dito.getDrawable();
+    dito.setTranslationX((float) (web.getLeft() + x * web.getWidth()) - d.getIntrinsicWidth() / 2f);
+    dito.setTranslationY((float) (web.getTop() + y * web.getHeight()) - d.getIntrinsicHeight() / 2f);
+    dito.setVisibility(View.VISIBLE);
+    h.removeCallbacks(viaImpronta);
+    h.postDelayed(viaImpronta, IMPRONTA_MS);
+  }
+  // Esegue il comando e segna dove e arrivato il primo tocco (campo "p" della risposta).
+  static String conImpronta(String a) {
+    return ";(function(){var q=null,f=function(v){try{if(q)return;var x=v.clientX,y=v.clientY,w=window.visualViewport;"
+      + "if(!x&&!y){var b=v.target.getBoundingClientRect();x=b.left+b.width/2;y=b.top+b.height/2}"
+      + "q=w?[(x-w.offsetLeft)/w.width,(y-w.offsetTop)/w.height]:[x/innerWidth,y/innerHeight]}catch(e){}};"
+      + "addEventListener('pointerdown',f,true);addEventListener('click',f,true);"
+      + "var r=ABX.esegui(" + a + ");"
+      + "removeEventListener('pointerdown',f,true);removeEventListener('click',f,true);"
+      + "if(r&&q)r.p=q;return JSON.stringify(r)})()";
+  }
+
   interface Foto { void fatto(String b64); }
 
   // Foto della WebView: JPEG lato lungo max 1080 px, qualita 60.
   void foto(Foto f0) {
+    if (dito.getVisibility() == View.VISIBLE) { h.postDelayed(() -> foto(f0), IMPRONTA_MS); return; }   // mai l'improntina nella foto
     final boolean[] dato = {false};
     Foto f = b64 -> { if (dato[0]) return; dato[0] = true; f0.fatto(b64); };
     h.postDelayed(() -> f.fatto(null), 3000); // se la foto non arriva, lo stato parte lo stesso
@@ -1074,9 +1106,10 @@ public class BrowserActivity extends Activity {
           if (conN) a.put("n", n);
           a.put("testo", testo);
           if ("scroll".equals(cmd)) a.put("dir", testo.trim().toLowerCase());
-          web.evaluateJavascript(pagina + ";JSON.stringify(ABX.esegui(" + a + "))", r -> {
+          web.evaluateJavascript(pagina + conImpronta(a.toString()), r -> {
             try {
               JSONObject e = new JSONObject(new JSONArray("[" + r + "]").getString(0));
+              mostraImpronta(e.optJSONArray("p"));
               fine(c, e.optBoolean("ok"), e.optString("msg"));
             } catch (Exception er) { fine(c, false, "pagina non pronta"); }
           });

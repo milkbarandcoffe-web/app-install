@@ -16,7 +16,12 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
-        self._manda("<html><body>pagina di prova</body></html>", "text/html")
+        if self.path.startswith("/clic"):   # il tasto verde della pagina: il tocco e arrivato
+            with open(os.path.join(D, "ponte.log"), "a") as o:
+                o.write(json.dumps({"cmd": "clic", "t": time.time()}) + "\n")
+        self._manda("""<html><head><meta name="viewport" content="width=device-width"></head><body>pagina di prova
+<button style="position:absolute;left:25%;top:30%;width:40%;height:20%;background:#00ff00;color:#00ff00;border:0;border-radius:0"
+ onclick="new Image().src='/clic?'+Date.now()">TASTO</button></body></html>""", "text/html")
 
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "{}")
@@ -29,6 +34,10 @@ class H(BaseHTTPRequestHandler):
                 os.remove(f)
         elif b.get("cmd") == "comandi":
             r["comandi"] = []
+            f = os.path.join(D, "comandi.json")
+            if os.path.exists(f):
+                r["comandi"] = json.load(open(f))
+                os.remove(f)
         elif b.get("cmd") == "stampe":
             r["jobs"] = []
         elif b.get("cmd") == "webcam":   # come ORDINI-X/Webcam.gs: la pagina finta sta in pagina.json (vai, luce, davanti, ascolto)

@@ -96,6 +96,7 @@ public class Guardiano extends AccessibilityService {
   @Override
   public void onDestroy() {
     if (attivo == this) attivo = null;
+    togliImpronta();
     h.removeCallbacksAndMessages(null);
     filoSorveglia.shutdownNow();
     filoPonte.shutdownNow();
@@ -412,10 +413,41 @@ public class Guardiano extends AccessibilityService {
     if (x1 != x0 || y1 != y0) p.lineTo(x1 * m.widthPixels, y1 * m.heightPixels);
     GestureDescription g = new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, ms)).build();
     boolean ok = dispatchGesture(g, new GestureResultCallback() {
-      @Override public void onCompleted(GestureDescription d) { esito(a, true, "fatto"); }
+      @Override public void onCompleted(GestureDescription d) { esito(a, true, "fatto"); improntina(x1 * m.widthPixels, y1 * m.heightPixels); }
       @Override public void onCancelled(GestureDescription d) { esito(a, false, "tocco annullato da Android"); }
     }, h);
     if (!ok) esito(a, false, "tocco non partito");
+  }
+
+  // 23/12/2026 (Daniel: "un'improntina digitalina piccolina che tocca", per divertimento): appare per un attimo a tocco GIA fatto, cosi
+  // non puo disturbarlo. Finestra di accessibilita che non prende ne tocchi ne scrittura; si toglie prima di ogni foto dello schermo.
+  static final long IMPRONTA_MS = BuildConfig.DEBUG ? 6000 : 700;   // nella prova resta di piu, per vederla
+  android.widget.ImageView impronta;
+  final Runnable viaImpronta = this::togliImpronta;
+  void improntina(float x, float y) {
+    try {
+      togliImpronta();
+      android.widget.ImageView v = new android.widget.ImageView(this);
+      v.setImageResource(R.drawable.impronta);
+      WindowManager.LayoutParams p = new WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+          | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, android.graphics.PixelFormat.TRANSLUCENT);
+      p.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
+      if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+      if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);   // coordinate dello schermo intero, come i tocchi
+      p.x = Math.round(x) - v.getDrawable().getIntrinsicWidth() / 2;
+      p.y = Math.round(y) - v.getDrawable().getIntrinsicHeight() / 2;
+      ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(v, p);
+      impronta = v;
+      h.postDelayed(viaImpronta, IMPRONTA_MS);
+      Log.i(TAG, "improntina");
+    } catch (Exception e) { Log.w(TAG, "improntina: " + e); }
+  }
+  void togliImpronta() {
+    h.removeCallbacks(viaImpronta);
+    if (impronta == null) return;
+    try { ((WindowManager) getSystemService(WINDOW_SERVICE)).removeViewImmediate(impronta); } catch (Exception e) { }
+    impronta = null;
   }
 
   @SuppressWarnings("deprecation")
@@ -448,6 +480,7 @@ public class Guardiano extends AccessibilityService {
   // ---------- foto dello schermo intero (Android 11+, nessuna finestra di consenso) ----------
   void foto() {
     if (Build.VERSION.SDK_INT < 30) return;
+    if (impronta != null) { h.postDelayed(this::foto, IMPRONTA_MS + 100); return; }
     long ora = SystemClock.uptimeMillis();
     if (ora - ultimaFoto < 2000) return;
     ultimaFoto = ora;

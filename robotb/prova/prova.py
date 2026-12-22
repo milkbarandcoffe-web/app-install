@@ -58,6 +58,37 @@ def accessibilita(*s):
     sh("settings put secure accessibility_enabled 1")
 
 
+def schermo():
+    """Centro del tasto verde e centro dell'improntina grigia sullo schermo (frazioni 0-1), None se non ci sono."""
+    d = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    w, h = int.from_bytes(d[0:4], "little"), int.from_bytes(d[4:8], "little")
+    d = d[len(d) - w * h * 4:]
+    v, g = [], []
+    for y in range(0, h, 2):
+        r = d[y * w * 4:(y + 1) * w * 4]
+        for x in range(0, w, 2):
+            a, b, c = r[x * 4], r[x * 4 + 1], r[x * 4 + 2]
+            if b > 240 and a < 20 and c < 20:
+                v.append((x, y))
+            elif 125 <= a <= 142 and 160 <= b <= 180 and 125 <= c <= 142:   # grigio trasparente sul verde
+                g.append((x, y))
+    centro = lambda p: ((min(q[0] for q in p) + max(q[0] for q in p)) / 2 / w, (min(q[1] for q in p) + max(q[1] for q in p)) / 2 / h) if len(p) > 40 else None
+    return centro(v), centro(g)
+
+
+def improntina(chi):
+    def c():
+        v, g = schermo()
+        return v and g and abs(v[0] - g[0]) < 0.02 and abs(v[1] - g[1]) < 0.02
+    aspetta("   improntina di %s al centro del tasto" % chi, c, 40)
+    aspetta("   e poi sparisce", lambda: schermo()[1] is None, 30)
+
+
+def luce_piena():
+    f = sh("dumpsys window windows", ok=False)
+    return any("BrowserActivity" in x[:200] and "sbrt=1.0" in x for x in f.split("Window #"))
+
+
 server = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ponte.py"), D])
 try:
     adb("logcat", "-c", ok=False)
@@ -84,6 +115,25 @@ try:
     time.sleep(90)
     assert pid() == p and davanti(), "KO   3. ha toccato un browser sano"
     print("OK   3. browser sano: non toccato per 90 s", flush=True)
+
+    # 3b. improntina dove si tocca: click del browser e tocco del controllore (Daniel, 23/12/2026). Il tocco deve arrivare al tasto.
+    clic = lambda da: [x for x in ponte() if x.get("cmd") == "clic" and x["t"] >= da]
+    t = time.time()
+    json.dump([{"riga": 20, "id": "P-1", "cmd": "click", "testo": "TASTO"}], open(os.path.join(D, "comandi.json"), "w"))
+    aspetta("3b. click del browser arrivato al tasto", lambda: clic(t), 60)
+    improntina("robot browser")
+    v, t = schermo()[0], time.time()
+    json.dump([{"riga": 21, "cmd": "tocca", "testo": "%.4f,%.4f" % v}], open(os.path.join(D, "azioni.json"), "w"))
+    aspetta("    tocco del controllore arrivato al tasto", lambda: clic(t), 60)
+    improntina("controllore")
+    assert len(clic(t)) == 1, "KO   il tocco e arrivato %d volte" % len(clic(t))
+
+    # 3c. luce piena solo con l'avviso davanti
+    assert not luce_piena(), "KO   3c. luce piena senza avviso"
+    json.dump([{"riga": 22, "id": "P-2", "cmd": "allarme", "testo": "foto|PROVA"}], open(os.path.join(D, "comandi.json"), "w"))
+    aspetta("3c. avviso arancione: luce piena", luce_piena, 60)
+    json.dump([{"riga": 23, "id": "P-3", "cmd": "allarme", "testo": "spento"}], open(os.path.join(D, "comandi.json"), "w"))
+    aspetta("    avviso spento: luce come prima", lambda: not luce_piena(), 60)
 
     # 4. app chiusa di forza (come toglierla dai recenti)
     sh("am force-stop " + BR)
