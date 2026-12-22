@@ -504,12 +504,24 @@ public class BrowserActivity extends Activity {
           if (j == null) continue;
           boolean ok;
           String msg = "";
-          try { Stampa.comanda(j); ok = true; fatte++; } catch (Exception e) { ok = false; msg = String.valueOf(e.getMessage()); ultimoErrore = msg; }
+          // 23/12/2026: esito perso per strada (rete caduta) = PRINT-X la rimanda; gia uscita, si risponde solo "fatta". Mai due biglietti uguali.
+          String chi = j.optString("id"), uscite = prefs.getString("stampate", "");
+          boolean gia = !chi.isEmpty() && uscite.contains("," + chi + ",");
+          try {
+            if (!gia) {
+              Stampa.comanda(j);
+              fatte++;
+              String x = (uscite.isEmpty() ? "," : uscite) + chi + ",";
+              if (x.length() > 4000) x = x.substring(x.indexOf(',', x.length() - 3500));
+              prefs.edit().putString("stampate", x).commit();
+            }
+            ok = true;
+          } catch (Exception e) { ok = false; msg = String.valueOf(e.getMessage()); ultimoErrore = msg; }
           try {
             JSONObject es = new JSONObject();
             es.put("id", j.optString("id"));
             es.put("ok", ok);
-            es.put("msg", ok ? "stampata dal robot" : msg);
+            es.put("msg", gia ? "gia stampata dal robot" : ok ? "stampata dal robot" : msg);
             manda(es, "stampa_esito", null, stampaPonte);
           } catch (Exception e) { }
         }

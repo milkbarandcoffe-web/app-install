@@ -142,6 +142,26 @@ try:
     json.dump([{"riga": 23, "id": "P-3", "cmd": "allarme", "testo": "spento"}], open(os.path.join(D, "comandi.json"), "w"))
     aspetta("    avviso spento: luce come prima", lambda: not luce_piena(), 60)
 
+    # 3d. diario: corrente al cavo tolta e rimessa. Senza "rete" nella risposta (ponte vecchio) il diario resta e si rimanda.
+    diario = lambda x: any(v.endswith(":" + x) for g in guardie(0, True) for v in g.get("diario", "").split(";"))
+    sh("dumpsys battery unplug")
+    aspetta("3d. cavo senza corrente: nel diario", lambda: diario("cavo-"), 60)
+    sh("dumpsys battery reset")
+    aspetta("    corrente tornata: nel diario", lambda: diario("cavo+"), 60)
+
+    # 3e. il telefono sta su una Wi-Fi che non e quella della stampante: apre le Wi-Fi, tocca la rete giusta e rimette il browser davanti
+    sh("svc data disable")
+    aspetta("    telefono sulla sola Wi-Fi", lambda: "AndroidWifi" in sh("cmd wifi status", ok=False), 60)
+    t = time.time()
+    json.dump({"ip": "192.0.2.9", "wifi": "AndroidWifi", "torna": True}, open(os.path.join(D, "rete.json"), "w"))
+    aspetta("3e. ponte nuovo: rete riferita", lambda: any(x.get("rete", {}).get("stato") == "A" for x in guardie(t, True)), 90)
+    aspetta("    diario consegnato, non si rimanda", lambda: guardie(t, True) and "diario" not in guardie(t, True)[-1], 60)
+    aspetta("    Wi-Fi della stampante trovata e toccata", lambda: any("AndroidWifi toccata" in x.get("agg", "") for x in guardie(t, True)), 150)
+    json.dump({"ip": "192.0.2.9", "wifi": "AndroidWifi", "torna": False}, open(os.path.join(D, "rete.json"), "w"))
+    aspetta("    browser di nuovo davanti", davanti, 60)
+    time.sleep(40)
+    assert davanti(), "KO   3e. il browser non e rimasto davanti"
+
     # 4. app chiusa di forza (come toglierla dai recenti)
     sh("am force-stop " + BR)
     aspetta("4. app chiusa: riaperta", davanti, 90)

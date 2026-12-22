@@ -35,7 +35,7 @@ final class Stampa {
     if (!ip.matches("^\\d{1,3}(\\.\\d{1,3}){3}$")) throw new Exception("IP della Preconti Bar non valido: " + ip);
     byte[] dati = bytes(d);
     int copie = Math.max(1, Math.min(5, j.optInt("copie", 1)));
-    for (int i = 0; i < copie; i++) invia(ip, porta, dati);
+    for (int i = 0; i < copie; i++) invia(ip, porta, dati, d.optString("wifi", ""));
   }
 
   static byte[] bytes(JSONObject d) throws Exception {
@@ -119,7 +119,8 @@ final class Stampa {
   }
 
   // Manda i byte; stampante occupata (es. iPratico) = riprova 5 volte ogni 3 s.
-  static void invia(String ip, int porta, byte[] dati) throws Exception {
+  // Nessuna risposta (rete sbagliata o stampante spenta): bastano 2 prove, la comanda resta in attesa in PRINT-X.
+  static void invia(String ip, int porta, byte[] dati, String wifi) throws Exception {
     Exception ultimo = null;
     for (int i = 0; i < 5; i++) {
       try (Socket s = new Socket()) {
@@ -129,8 +130,9 @@ final class Stampa {
         o.flush();
         Thread.sleep(500);
         return;
+      } catch (java.net.SocketTimeoutException e) { ultimo = e; if (i >= 1) break; Thread.sleep(3000);
       } catch (Exception e) { ultimo = e; Thread.sleep(3000); }
     }
-    throw new Exception("Preconti Bar " + ip + ":" + porta + " non raggiungibile (il robot e sulla Wi-Fi ZAVAN-iPratico_2000?): " + (ultimo == null ? "" : ultimo.getMessage()));
+    throw new Exception("Preconti Bar " + ip + ":" + porta + " non raggiungibile (il robot e sulla Wi-Fi " + (wifi.isEmpty() ? "della stampante" : wifi) + "?): " + (ultimo == null ? "" : ultimo.getMessage()));
   }
 }

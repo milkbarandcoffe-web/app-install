@@ -32,6 +32,9 @@ class H(BaseHTTPRequestHandler):
             if os.path.exists(f) and "controllore" in b.get("apk", ""):
                 r["azioni"] = json.load(open(f))
                 os.remove(f)
+            f = os.path.join(D, "rete.json")   # dove sta la stampante (come ROBOT-X 0.5.15); senza file risponde come il ponte vecchio
+            if os.path.exists(f):
+                r["rete"] = json.load(open(f))
         elif b.get("cmd") == "comandi":
             r["comandi"] = []
             f = os.path.join(D, "comandi.json")

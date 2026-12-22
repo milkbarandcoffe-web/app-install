@@ -66,6 +66,11 @@ public class Guardiano extends AccessibilityService {
   final ExecutorService filoDomande = Executors.newCachedThreadPool();
   final Sorveglia regole = new Sorveglia(BuildConfig.MINUTO_MS);
   final JSONArray esiti = new JSONArray();
+  final Ritorno ritorno = new Ritorno(BuildConfig.MINUTO_MS);
+  Diario diario;
+  volatile String stampanteIp = "", stampanteWifi = "";   // dove sta la stampante: arriva dal ponte (PRINT-X, pagina PC E DYMO)
+  volatile boolean reteTorna = true;
+  volatile long schermoUsato = -10 * 60000L;   // elapsedRealtime: ultima foto o tocco chiesto da fuori
   SharedPreferences prefs;
   Cassaforte cassaforte;
   PowerManager.WakeLock sveglio;
@@ -88,6 +93,10 @@ public class Guardiano extends AccessibilityService {
     ponte = c.optString("ponte"); pin = c.optString("pin"); dev = c.optString("dev"); biscotti = c.optString("biscotti");
     robot = prefs.getBoolean("robot", false);
     regole.riavvioTelefono = prefs.getLong("riavvio", 0);
+    stampanteIp = prefs.getString("stIp", ""); stampanteWifi = prefs.getString("stWifi", "");
+    diario = new Diario(prefs.getString("diario", ""));
+    long acceso = SystemClock.elapsedRealtime();
+    if (acceso < 10 * 60000L && diario.avvio(prefs.getLong("vivo", 0), System.currentTimeMillis() - acceso)) prefs.edit().putString("diario", diario.testo()).apply();
     filoSorveglia.scheduleWithFixedDelay(this::sorveglia, 1000, Math.min(LENTO_MS, BuildConfig.MINUTO_MS / 3), TimeUnit.MILLISECONDS);
     girosubito();
     Log.i(TAG, "acceso, versione " + BuildConfig.VERSION_NAME);
@@ -115,6 +124,7 @@ public class Guardiano extends AccessibilityService {
       if (s.risponde && s.robot != robot) { robot = s.robot; prefs.edit().putBoolean("robot", robot).apply(); }
       if (!s.risponde) s.robot = robot;         // non risponde: vale l'ultima cosa che si sa
       tieniSveglio(robot);
+      giroRete(s);
       if (SystemClock.elapsedRealtime() < premiFino) h.post(this::premiInstalla);
       long ora = SystemClock.elapsedRealtime();
       Sorveglia.Azione a = regole.passo(ora, System.currentTimeMillis(), s, ponteOk > 0 && ora - ponteOk < 90000, rete());
@@ -194,6 +204,81 @@ public class Guardiano extends AccessibilityService {
     } catch (Exception e) { return false; }
   }
 
+  // ---------- corrente e Wi-Fi (Diario.java, Ritorno.java) ----------
+  long vivoScritto = 0;
+  void giroRete(Sorveglia.Segni s) {
+    try {
+      long ora = SystemClock.elapsedRealtime(), vera = System.currentTimeMillis();
+      char r = Ritorno.stato(mioIp(), stampanteIp);
+      SharedPreferences.Editor e = prefs.edit();
+      boolean scrivi = diario.passo(vera, inCarica(), r, rete());
+      if (scrivi) e.putString("diario", diario.testo());
+      if (ora - vivoScritto >= 60000) { vivoScritto = ora; e.putLong("vivo", vera); scrivi = true; }
+      if (scrivi) e.apply();
+      boolean libero = robot && s.risponde && s.aperto && !s.lavora && !s.aggiorna && ora - schermoUsato > 3 * BuildConfig.MINUTO_MS;
+      if (ritorno.tocca(ora, r == 'A' && reteTorna && !stampanteWifi.isEmpty(), libero)) h.post(() -> tornaRete(stampanteWifi));
+    } catch (Exception e) { Log.w(TAG, "rete: " + e); }
+  }
+  boolean inCarica() {
+    Intent bi = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    return bi == null || bi.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+  }
+  // Indirizzo del telefono sulla Wi-Fi ("" = nessuna Wi-Fi). Non serve il permesso posizione, che servirebbe per leggere il nome della rete.
+  String mioIp() {
+    ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+    android.net.Network n = cm.getActiveNetwork();
+    android.net.LinkProperties l = n == null ? null : cm.getLinkProperties(n);
+    if (l == null) return "";
+    for (android.net.LinkAddress a : l.getLinkAddresses()) if (a.getAddress() instanceof java.net.Inet4Address) return a.getAddress().getHostAddress();
+    return "";
+  }
+
+  // Apre l'elenco delle Wi-Fi e tocca quella della stampante, poi rimette davanti il browser. Se non e in elenco non tocca niente.
+  void tornaRete(String wifi) {
+    Log.i(TAG, "torno sulla Wi-Fi " + wifi);
+    svegliaPer(40000);
+    try {
+      startActivity(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    } catch (Exception e) { Log.w(TAG, "Wi-Fi: " + e); return; }
+    h.postDelayed(() -> cercaRete(wifi, 0), 7000);
+  }
+  void cercaRete(String wifi, int volta) {
+    boolean trovata = premiRete(wifi);
+    if (!trovata && volta < 3 && scorriElenco()) { h.postDelayed(() -> cercaRete(wifi, volta + 1), 1500); return; }
+    h.postDelayed(() -> {
+      if (robot) apriBrowser();
+      boolean ok = Ritorno.stato(mioIp(), stampanteIp) == 'S';
+      nota = (ok ? "tornato sulla Wi-Fi " + wifi : "Wi-Fi " + wifi + (trovata ? " toccata, non ancora collegata" : " non trovata")) + " "
+        + new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ITALY).format(new java.util.Date());
+      Log.i(TAG, nota);
+      girosubito();
+    }, trovata ? 10000 : 500);
+  }
+  AccessibilityNodeInfo impostazioni() {
+    AccessibilityNodeInfo r = getRootInActiveWindow();
+    return r != null && r.getPackageName() != null && r.getPackageName().toString().contains("settings") ? r : null;
+  }
+  // Il nome intero, o la descrizione che comincia col nome ("NOME, protetta, segnale forte").
+  boolean premiRete(String wifi) {
+    AccessibilityNodeInfo r = impostazioni();
+    if (r == null) return false;
+    for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByText(wifi)) {
+      String t = n.getText() == null ? "" : n.getText().toString().trim(), d = n.getContentDescription() == null ? "" : n.getContentDescription().toString().trim();
+      if (!t.equals(wifi) && !d.equals(wifi) && !d.startsWith(wifi + ",")) continue;
+      AccessibilityNodeInfo c = n;
+      while (c != null && !c.isClickable()) c = c.getParent();
+      if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+    }
+    return false;
+  }
+  boolean scorriElenco() { return scorri(impostazioni(), 0); }
+  boolean scorri(AccessibilityNodeInfo n, int fondo) {
+    if (n == null || fondo > 25) return false;
+    if (n.isScrollable() && n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true;
+    for (int i = 0; i < n.getChildCount(); i++) if (scorri(n.getChild(i), fondo + 1)) return true;
+    return false;
+  }
+
   // Browser chiuso = nessuno tiene sveglio il telefono a schermo spento: lo fa il controllore.
   void tieniSveglio(boolean on) {
     if (on && sveglio == null) {
@@ -243,6 +328,12 @@ public class Guardiano extends AccessibilityService {
     fotoPronta = null;
     if (foto != null) corpo.put("foto", foto);
     if (ora - ultimaSalute >= SALUTE_MS) { ultimaSalute = ora; corpo.put("salute", salute()); }
+    String mioDiario = diario.testo();
+    if (!mioDiario.isEmpty()) corpo.put("diario", mioDiario);
+    if (corpo.has("salute") || !mioDiario.isEmpty()) {
+      String ip = mioIp();
+      corpo.put("rete", new JSONObject().put("stato", String.valueOf(Ritorno.stato(ip, stampanteIp))).put("ip", ip).put("internet", rete()).put("da", diario.daQuando));
+    }
     JSONObject r = posta(ponte, biscotti, corpo);
     if (r == null || !r.optBoolean("ok")) {
       synchronized (esiti) { for (int i = 0; i < mandati.length(); i++) esiti.put(mandati.get(i)); }  // esiti non arrivati: al giro dopo
@@ -250,8 +341,19 @@ public class Guardiano extends AccessibilityService {
     }
     ponteOk = SystemClock.elapsedRealtime();
     apkAuto = r.optBoolean("apkAuto", true);
+    JSONObject dove = r.optJSONObject("rete");
+    if (dove != null) {   // ponte vecchio senza "rete": il diario resta qui e si rimanda
+      if (!mioDiario.isEmpty()) { diario.mandate(mioDiario); prefs.edit().putString("diario", diario.testo()).apply(); }
+      reteTorna = dove.optBoolean("torna", true);
+      String ip = dove.optString("ip"), wf = dove.optString("wifi");
+      if (!ip.isEmpty() && (!ip.equals(stampanteIp) || !wf.equals(stampanteWifi))) {
+        stampanteIp = ip; stampanteWifi = wf;
+        prefs.edit().putString("stIp", ip).putString("stWifi", wf).apply();
+      }
+    }
     JSONArray a = r.optJSONArray("azioni");
     boolean ce = a != null && a.length() > 0, vuoleFoto = r.optBoolean("foto", false);
+    if (ce || vuoleFoto) schermoUsato = ponteOk;
     h.post(() -> {
       for (int i = 0; a != null && i < a.length(); i++) esegui(a.optJSONObject(i));
       if (vuoleFoto) foto();
@@ -467,13 +569,14 @@ public class Guardiano extends AccessibilityService {
   }
 
   // Schermo spento = foto nera e tocchi persi: lo si sveglia per qualche secondo (come il comando "schermo acceso").
+  void sveglia() { svegliaPer(8000); }
   @SuppressWarnings("deprecation")
-  void sveglia() {
+  void svegliaPer(long ms) {
     try {
       PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-      if (pm.isInteractive()) return;
+      if (pm.isInteractive() && ms <= 8000) return;
       PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "robotb:sveglia");
-      wl.acquire(8000);
+      wl.acquire(ms);
     } catch (Exception e) { }
   }
 
