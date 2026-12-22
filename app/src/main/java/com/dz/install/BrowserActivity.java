@@ -335,12 +335,18 @@ public class BrowserActivity extends Activity {
   void schermo() {
     svegliaAccendi();
     boolean on = robot() && prefs.getBoolean("schermo", true);
-    android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
     if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    lp.screenBrightness = on ? 0.01f : android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
-    getWindow().setAttributes(lp);
+    luce();
     if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on); }
+  }
+  // 22/12/2026 (Daniel: schermo al minimo quando e acceso, "quando c'e l'avviso arancione o allarmi puo anche aumentare la luminosita"):
+  // piena luce solo col velo rosso o arancio davanti; poi torna quella del telefono (tenuta al minimo) o quella dello schermo sempre acceso.
+  void luce() {
+    android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+    lp.screenBrightness = allarmeSuona ? android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+      : robot() && prefs.getBoolean("schermo", true) ? 0.01f : android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+    getWindow().setAttributes(lp);
   }
 
   // ---------- allarme (16/12/2026, richiesta Daniel) ----------
@@ -410,12 +416,14 @@ public class BrowserActivity extends Activity {
         } catch (Exception e) { }
       }
       allarmeSuona = true;
+      luce();
     } else {
       try { if (suono != null) suono.stop(); } catch (Exception e) { }
       suono = null;
       if (velo != null) { velo.clearAnimation(); velo.setVisibility(View.GONE); }
       allarmeSuona = false;
       allarmeDaPonte = false;
+      luce();
     }
   }
   // 16/12/2026 (Daniel: "aggiungi anche suono allarme"): suono scelto dal tasto ⚙ (selettore suoni di Android), salvato in prefs.
