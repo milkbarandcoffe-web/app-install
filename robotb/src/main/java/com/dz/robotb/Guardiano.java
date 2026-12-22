@@ -58,7 +58,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 public class Guardiano extends AccessibilityService {
-  static final String BROWSER = "com.dz.install.dz_app", BROWSER_PAGINA = "com.dz.install.BrowserActivity", TAG = "ROBOTB";
+  static final String BROWSER = "com.dz.install.dz_app", BROWSER_PAGINA = "com.dz.install.BrowserActivity", TAG = "ROBOTB", WEBCAM = "com.dz.webcam";
   static final long LENTO_MS = 20000, VELOCE_MS = 2500, SALUTE_MS = 60000;
   static volatile Guardiano attivo;
   final Handler h = new Handler(Looper.getMainLooper());
@@ -354,12 +354,44 @@ public class Guardiano extends AccessibilityService {
         case "riavvia_app": filoSorveglia.execute(() -> riapri(a, true)); return;
         case "aggiorna_app": filoSorveglia.execute(() -> esito(a, chiediAlBrowser("aggiorna", null, 8000) != null, "controllo aggiornamento del robot browser")); return;
         case "aggiorna_controllore": filoSorveglia.execute(() -> esito(a, chiediAlBrowser("aggiorna_controllore", null, 8000) != null, "chiesto al robot browser di aggiornarmi")); return;
+        case "installa_webcam": filoSorveglia.execute(() -> esito(a, chiediAlBrowser("installa_webcam", null, 8000) != null, "chiesto al robot browser di installare ROBOT WEBCAM")); return;
+        case "webcam": webcam(a, t); return;
         case "riavvia_telefono": riavviaTelefono(a); return;
         case "lista_app": esito(a, true, listaApp()); return;
         case "disattiva_app": disattivaApp(a, t); return;
         default: esito(a, false, "comando del controllore sconosciuto: " + cmd);
       }
     } catch (Exception e) { esito(a, false, cmd + ": " + e.getMessage()); }
+  }
+
+  // 22/12/2026 (Daniel: guardare la lievitazione): accende ROBOT WEBCAM (webcam/, app a parte). testo = link di ORDINI-X | gettone della
+  // visione. Prima gli ordini: se il robot browser sta lavorando si aspetta che finisca, al massimo 10 minuti (poi il gettone e scaduto).
+  // La webcam sta davanti un attimo, poi torna il browser.
+  volatile String webcamAttesa = "";
+  void webcam(JSONObject a, String t) {
+    int x = t.indexOf('|');
+    if (x < 1) { esito(a, false, "webcam: manca il gettone"); return; }
+    try { getPackageManager().getPackageInfo(WEBCAM, 0); }
+    catch (Exception e) { esito(a, false, "ROBOT WEBCAM non e installata sul telefono"); return; }
+    webcamAttesa = t;
+    esito(a, true, segni.lavora ? "il robot sta lavorando: si accende appena finisce" : "si accende");
+    long fino = SystemClock.elapsedRealtime() + 10 * 60000L;
+    filoSorveglia.execute(() -> webcamPasso(t, fino));
+  }
+  void webcamPasso(String t, long fino) {
+    if (!t.equals(webcamAttesa) || SystemClock.elapsedRealtime() > fino) return;   // ne e arrivata una piu nuova, o e tardi
+    Sorveglia.Segni s = leggi();
+    if (s.risponde && s.aperto && s.lavora) { filoSorveglia.schedule(() -> webcamPasso(t, fino), 3, TimeUnit.SECONDS); return; }
+    webcamAttesa = "";
+    int x = t.indexOf('|');
+    h.post(() -> {
+      sveglia();
+      try {
+        startActivity(new Intent().setComponent(new ComponentName(WEBCAM, WEBCAM + ".Accendi")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          .putExtra("url", t.substring(0, x)).putExtra("gettone", t.substring(x + 1)));
+        if (robot) h.postDelayed(this::apriBrowser, 3000);
+      } catch (Exception e) { Log.w(TAG, "webcam: " + e); }
+    });
   }
 
   void riapri(JSONObject a, boolean aForza) {
@@ -469,7 +501,7 @@ public class Guardiano extends AccessibilityService {
   // tasto "Disattiva" e conferma "Disabilita applicazione" cercati per scritta, poi controllo vero (PackageManager). Le app che
   // servono al robot sono protette. Alla fine torna il browser del robot. Esito con "APP " davanti (il foglio lo tiene lungo).
   static final java.util.Set<String> APP_PROTETTE = new java.util.HashSet<>(java.util.Arrays.asList(
-    "com.dz.install.dz_app", "com.dz.robotb", "com.google.android.webview", "com.google.android.gms", "com.android.vending",
+    "com.dz.install.dz_app", "com.dz.robotb", WEBCAM, "com.google.android.webview", "com.google.android.gms", "com.android.vending",
     "com.samsung.android.honeyboard", "com.android.settings", "com.samsung.accessibility", "com.anydesk.adcontrol.ad1",
     "com.google.android.tts", "com.samsung.SMT", "com.google.android.networkstack", "com.samsung.android.fast",
     "com.google.android.documentsui", "com.osp.app.signin", "com.samsung.android.lool"));

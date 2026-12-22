@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Ponte finto per la prova sul telefono simulato: segna ogni chiamata in ponte.log e consegna le azioni scritte in azioni.json."""
-import json, os, sys, time
+import base64, json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 D = sys.argv[1]
@@ -31,6 +31,14 @@ class H(BaseHTTPRequestHandler):
             r["comandi"] = []
         elif b.get("cmd") == "stampe":
             r["jobs"] = []
+        elif b.get("cmd") == "webcam":   # come ORDINI-X/Webcam.gs: la pagina finta sta in pagina.json (vai, luce, davanti, ascolto)
+            f = os.path.join(D, "pagina.json")
+            r.update(json.load(open(f)) if b.get("t") == "GETTONE" and os.path.exists(f) else {"vai": False})
+            for x, e in (("foto", "jpg"), ("audio", "ulaw")):
+                if b.get(x):
+                    d = base64.b64decode(b.pop(x))
+                    open(os.path.join(D, "%s-%d.%s" % (x, b["n"], e)), "wb").write(d)
+                    b[x + "_byte"] = len(d)
         b.pop("foto", None)
         b.pop("elementi", None)
         with open(os.path.join(D, "ponte.log"), "a") as o:

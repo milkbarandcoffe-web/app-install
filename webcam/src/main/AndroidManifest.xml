@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <!-- scritta fissa "WEBCAM ACCESA" sullo schermo finche fotocamera o microfono sono accesi -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+  <uses-feature android:name="android.hardware.microphone" android:required="false" />
+  <!-- Stessa porta degli altri due robot: solo app con la stessa firma possono accendere la webcam. -->
+  <permission android:name="com.dz.permission.ROBOT" android:protectionLevel="signature" />
+  <uses-permission android:name="com.dz.permission.ROBOT" />
+
+  <application
+    android:allowBackup="false"
+    android:icon="@mipmap/ic_launcher"
+    android:label="ROBOT WEBCAM"
+    android:theme="@style/Tema">
+    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <!-- La apre il ROBOT CONTROLLORE: resta davanti un attimo (Android accende la fotocamera solo da una pagina visibile) e si chiude. -->
+    <activity
+      android:name=".Accendi"
+      android:exported="true"
+      android:permission="com.dz.permission.ROBOT"
+      android:excludeFromRecents="true"
+      android:launchMode="singleInstance"
+      android:showWhenLocked="true"
+      android:taskAffinity=""
+      android:turnScreenOn="true" />
+    <service
+      android:name=".Occhio"
+      android:exported="false"
+      android:foregroundServiceType="camera|microphone" />
+  </application>
+</manifest>
