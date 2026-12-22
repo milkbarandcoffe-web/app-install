@@ -69,6 +69,16 @@ public class Guardiano extends AccessibilityService {
   final JSONArray esiti = new JSONArray();
   volatile long premiInstallaFino = 0;   // finestra in cui il robot B puo premere "Aggiorna" nell'installatore
 
+  // 22/12/2026 (Daniel: 2 APK separati): il lavoro del guardiano lo fa ora il ROBOT CONTROLLORE (robotb/, com.dz.robotb), che chiede lo
+  // stato a questa app ogni 20 s (RobotStato). Finche si fa sentire, qui non si fa niente; se tace da 2 minuti questo guardiano riprende.
+  static final String CONTROLLORE = "com.dz.robotb";
+  static final long CONTROLLORE_MS = 2 * 60 * 1000L;
+  static volatile long vistoControllore = 0;
+  static boolean passivo() { return vistoControllore > 0 && SystemClock.elapsedRealtime() - vistoControllore < CONTROLLORE_MS; }
+  static boolean controlloreInstallato(Context c) {
+    try { c.getPackageManager().getPackageInfo(CONTROLLORE, 0); return true; } catch (Exception e) { return false; }
+  }
+
   final Runnable giro = new Runnable() { @Override public void run() { giro(); } };
 
   @Override
@@ -76,6 +86,7 @@ public class Guardiano extends AccessibilityService {
     super.onServiceConnected();
     attivo = this;
     prefs = getSharedPreferences("abx", MODE_PRIVATE);
+    if (vistoControllore == 0 && controlloreInstallato(this)) vistoControllore = SystemClock.elapsedRealtime(); // 2 minuti per farsi sentire
     h.removeCallbacks(giro);
     h.postDelayed(giro, 3000);
     // Dopo RIAVVIA APP (processo chiuso dal robot B): browser riaperto subito. Altrimenti (aggiornamento, crash) dopo 2 minuti.
@@ -105,8 +116,9 @@ public class Guardiano extends AccessibilityService {
     if (!robot() || ponte().isEmpty() || pin().isEmpty()) { h.postDelayed(giro, LENTO_MS * 3); return; }
     if (inGiro) return;
     inGiro = true;
+    Aggiornamento.forseControlla(this, apkAuto);
+    if (passivo()) { inGiro = false; h.removeCallbacks(giro); h.postDelayed(giro, LENTO_MS); return; }
     controllaBrowser();
-    Aggiornamento.forseControlla(this);
     final JSONObject corpo = new JSONObject();
     try {
       corpo.put("k", pin());
@@ -118,7 +130,7 @@ public class Guardiano extends AccessibilityService {
       corpo.put("foto_ok", Build.VERSION.SDK_INT >= 30);
       BrowserActivity b = BrowserActivity.attiva;
       corpo.put("browser", b == null ? "chiuso" : b.eseguo ? "lavora" : "libero");
-      corpo.put("agg", Aggiornamento.stato);
+      corpo.put("agg", (controlloreInstallato(this) ? "CONTROLLORE SEPARATO MUTO, lavora la riserva. " : "") + Aggiornamento.stato);
       synchronized (esiti) {
         if (esiti.length() > 0) { corpo.put("esiti", new JSONArray(esiti.toString())); while (esiti.length() > 0) esiti.remove(0); }
       }
@@ -256,6 +268,7 @@ public class Guardiano extends AccessibilityService {
         case "riavvia": riavviaBrowser(a); return;
         case "riavvia_app": esito(a, true, "app chiusa: Android riaccende il robot B, che riapre il browser"); h.postDelayed(this::chiudiProcesso, 3000); return;
         case "aggiorna_app": esito(a, true, "controllo aggiornamento APK"); Aggiornamento.controlla(this, true); return;
+        case "installa_controllore": esito(a, true, "scarico e installo il ROBOT CONTROLLORE"); Aggiornamento.installaControllore(this); return;
         case "riavvia_telefono": riavviaTelefono(a); return;
         case "lista_app": esito(a, true, listaApp()); return;
         case "disattiva_app": disattivaApp(a, t); return;
@@ -359,6 +372,7 @@ public class Guardiano extends AccessibilityService {
 
   // Robot senza browser da piu di 2 minuti: lo si riapre (dopo un aggiornamento, un crash o una chiusura per sbaglio).
   void controllaBrowser() {
+    if (passivo()) return;
     if (!robot() || ponte().isEmpty() || pin().isEmpty()) return;
     if (BrowserActivity.attiva != null) { browserVistoMorto = 0; return; }
     long ora = SystemClock.elapsedRealtime();
@@ -402,7 +416,7 @@ public class Guardiano extends AccessibilityService {
   // tasto "Disattiva" e conferma "Disabilita applicazione" cercati per scritta, poi controllo vero (PackageManager). Le app che
   // servono al robot sono protette. Alla fine torna il browser del robot. Esito con "APP " davanti (il foglio lo tiene lungo).
   static final java.util.Set<String> APP_PROTETTE = new java.util.HashSet<>(java.util.Arrays.asList(
-    "com.dz.install.dz_app", "com.google.android.webview", "com.google.android.gms", "com.android.vending",
+    "com.dz.install.dz_app", CONTROLLORE, "com.google.android.webview", "com.google.android.gms", "com.android.vending",
     "com.samsung.android.honeyboard", "com.android.settings", "com.samsung.accessibility", "com.anydesk.adcontrol.ad1",
     "com.google.android.tts", "com.samsung.SMT", "com.google.android.networkstack", "com.samsung.android.fast",
     "com.google.android.documentsui", "com.osp.app.signin", "com.samsung.android.lool"));

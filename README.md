@@ -15,3 +15,5 @@ APK "NOME install": un APK per ogni app Google Apps Script.
 - MAGICBROWSER-X (04/12/2026): BrowserActivity = browser condiviso con Claude. Si apre dalla pagina dell'app MAGICBROWSER-X con il messaggio dz-browser:PIN|LINK_EXEC (link e PIN del ponte). `assets/abx-pagina.js` = copia di gas-codice/MAGICBROWSER-X/apk/pagina.js.
 
 idea e sviluppo by Daniel Zavan
+
+- ROBOT CONTROLLORE (22/12/2026, `robotb/`, pacchetto `com.dz.robotb`, release `robot-b`): sorveglia il robot browser (BrowserActivity) da un'app separata. Regole e minuti in `Sorveglia.java`; prova sul telefono simulato in `robotb/prova/`. Si installa col comando VG `installa_controllore`.

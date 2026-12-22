@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="robot_b_descr">Solo per il telefono ROBOT-X: controlla che il robot browser lavori, lo riapre o riavvia il telefono se si blocca, fa vedere lo schermo e fa i tocchi chiesti dalla pagina ROBOT di PIENISSIMO-X. Non legge password e non manda niente fuori dal ponte del robot.</string>
+</resources>
