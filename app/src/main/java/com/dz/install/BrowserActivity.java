@@ -793,15 +793,16 @@ public class BrowserActivity extends Activity {
   // schermo acceso al minimo e lo lascia spegnere 15 s dopo l'ultimo comando. Sicurezza: al massimo 10 minuti di fila.
   PowerManager.WakeLock lavoroWl;
   long lavoroFine = 0;
+  boolean occupato() { return eseguo || corrente != null || !coda.isEmpty() || carica; }
   @SuppressWarnings("deprecation")
   void schermoLavoro() {
     if (!robot()) return;
     long ora = SystemClock.uptimeMillis();
-    boolean occupato = eseguo || corrente != null || !coda.isEmpty() || carica;
-    if (occupato) {
+    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+    if (occupato()) {
       lavoroFine = ora + 15000;
+      if (lavoroWl != null && lavoroWl.isHeld() && !pm.isInteractive()) lavoroWl.release();   // spento da altri (lampo, tasto): si riaccende
       if (lavoroWl == null || !lavoroWl.isHeld()) {
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         lavoroWl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "dzinstall:lavoro");
         lavoroWl.setReferenceCounted(false);
         lavoroWl.acquire(10 * 60 * 1000L);

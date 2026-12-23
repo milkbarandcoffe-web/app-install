@@ -162,6 +162,58 @@ try:
     time.sleep(40)
     assert davanti(), "KO   3e. il browser non e rimasto davanti"
 
+    # 3g. lampi a schermo spento (Spie.java): verde ogni minuto, arancione e rosso ogni 20 s, poi lo schermo si rispegne
+    sveglio = lambda: "mWakefulness=Awake" in sh("dumpsys power", ok=False)
+    comando = lambda n, c, t: json.dump([{"riga": n, "id": "P-%d" % n, "cmd": c, "testo": t}], open(os.path.join(D, "comandi.json"), "w"))
+    spie = lambda **x: json.dump(dict({"rosso": "", "arancio": [], "eta": 1000}, **x), open(os.path.join(D, "spie.json"), "w"))
+    lampi = lambda c: sh("logcat -d -s ROBOTB:I", ok=False).count(": lampo " + c)
+
+    def ritmo(c, sec, minimo, massimo):
+        n, accesi, t = lampi(c), 0, time.time()
+        while time.time() - t < sec:
+            accesi += sveglio()
+            time.sleep(0.5)
+        k = lampi(c) - n
+        print("     %s: %d lampi in %d s, schermo acceso %d volte su circa %d" % (c, k, sec, accesi, sec), flush=True)
+        assert minimo <= k <= massimo, "KO   3g. lampi " + c
+        aspetta("    schermo rispento", lambda: not sveglio(), 5)
+
+    sh("locksettings set-disabled true", ok=False)
+    sh("svc power stayon false")
+    sh("settings put system screen_off_timeout 15000")
+    comando(30, "schermo", "spento")
+    aspetta("3g. schermo spento da solo", lambda: not sveglio(), 90)
+    time.sleep(70)
+    assert lampi("") == 0, "KO   3g. lampo senza sapere come vanno gli ordini"
+    print("OK       ponte senza notizie degli ordini: nessun verde", flush=True)
+    spie()
+    aspetta("    primo lampo verde", lambda: lampi("VERDE") > 0, 40)
+    ritmo("VERDE", 125, 2, 3)
+    spie(arancio=[{"k": "A1", "t": "MARIO ROSSI, domani 09:30"}])
+    aspetta("    primo lampo arancione", lambda: lampi("ARANCIO") > 0, 60)
+    ritmo("ARANCIO", 62, 2, 4)
+    spie(rosso="ORDINE NON ENTRATO", arancio=[{"k": "A1", "t": "MARIO ROSSI, domani 09:30"}])
+    aspetta("    primo lampo rosso", lambda: lampi("ROSSO") > 0, 60)
+    ritmo("ROSSO", 62, 2, 4)
+    t = time.time()   # un lavoro del browser accende lo schermo e arriva in fondo
+    comando(31, "click", "TASTO")
+    aspetta("    click a schermo spento arrivato", lambda: clic(t), 60)
+    spie(arancio=[{"k": "A1", "t": "MARIO ROSSI, domani 09:30"}])   # qualcuno accende il telefono: vede l'avviso, lo tocca, smette
+    n = lampi("ARANCIO")
+    aspetta("    di nuovo arancione", lambda: lampi("ARANCIO") > n and not sveglio(), 90)
+    sh("input keyevent KEYCODE_WAKEUP")
+    aspetta("    telefono acceso a mano: avviso con il nome", lambda: "SPIA ARANCIO" in sh("dumpsys window windows", ok=False), 10)
+    time.sleep(1)
+    with open(os.path.join(D, "arancione.png"), "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    sh("input tap 160 320")
+    aspetta("    toccato: avviso via", lambda: "arancione toccato" in sh("logcat -d -s ROBOTB:I", ok=False) and "SPIA" not in sh("dumpsys window windows", ok=False), 10)
+    n, v = lampi("ARANCIO"), lampi("VERDE")
+    aspetta("    e torna il verde", lambda: lampi("VERDE") > v, 120)
+    assert lampi("ARANCIO") == n, "KO   3g. arancione anche dopo il tocco"
+    comando(32, "schermo", "acceso")
+    aspetta("    schermo riacceso, browser davanti", lambda: sveglio() and davanti(), 60)
+
     # 4. app chiusa di forza (come toglierla dai recenti)
     sh("am force-stop " + BR)
     aspetta("4. app chiusa: riaperta", davanti, 90)

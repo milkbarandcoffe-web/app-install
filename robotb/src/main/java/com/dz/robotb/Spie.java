@@ -1,0 +1,27 @@
+// Lampi a schermo spento (23/12/2026, Daniel): verde ogni minuto = tutto bene; arancione ogni 20 s = manca la foto di una torta da ritirare
+// presto; rosso ogni 20 s = problema grosso. Vince il piu grave. Un verde falso e peggio di nessun verde: nel dubbio niente lampo.
+// Niente Android qui dentro: si prova da solo (SpieTest).
+package com.dz.robotb;
+
+final class Spie {
+  enum Colore {
+    NIENTE(0, 0, 0f), VERDE(60000, 0xFF00C853, 0.3f), ARANCIO(20000, 0xFFFF8F00, 1f), ROSSO(20000, 0xFFD50000, 1f);
+    final long ogni; final int tinta; final float luce;
+    Colore(long o, int t, float l) { ogni = o; tinta = t; luce = l; }
+  }
+
+  static final long VECCHIA_MS = 15 * 60000L;   // ORDINI-X guarda gli ordini ogni 5 minuti: oltre 15 non si sa piu niente
+
+  // guasto = da quanto il browser e fermo; etaPonte = da quanto il controllore non riceve risposta; etaOrdini = eta del controllo degli
+  // ordini (-1 = mai arrivato); rosso e arancio = testi arrivati dal ponte ("" = niente).
+  static Colore scegli(boolean robot, Sorveglia.Segni s, boolean sano, long guasto, long etaPonte, long min, long etaOrdini, String rosso, String arancio, boolean carica) {
+    if (!robot || s.aggiorna) return Colore.NIENTE;
+    if (guasto >= 10 * min || etaPonte >= 10 * min) return Colore.ROSSO;
+    boolean fresco = etaOrdini >= 0 && etaOrdini < VECCHIA_MS;
+    if (fresco && !rosso.isEmpty()) return Colore.ROSSO;
+    if (fresco && !arancio.isEmpty()) return Colore.ARANCIO;
+    return fresco && sano && s.condividi && guasto == 0 && etaPonte < 90000 && carica ? Colore.VERDE : Colore.NIENTE;
+  }
+
+  private Spie() { }
+}

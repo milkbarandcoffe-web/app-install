@@ -98,6 +98,9 @@ public class Guardiano extends AccessibilityService {
     long acceso = SystemClock.elapsedRealtime();
     if (acceso < 10 * 60000L && diario.avvio(prefs.getLong("vivo", 0), System.currentTimeMillis() - acceso)) prefs.edit().putString("diario", diario.testo()).apply();
     filoSorveglia.scheduleWithFixedDelay(this::sorveglia, 1000, Math.min(LENTO_MS, BuildConfig.MINUTO_MS / 3), TimeUnit.MILLISECONDS);
+    zitte = prefs.getString("spieZitte", "");
+    registerReceiver(accesoSpento, new IntentFilter(Intent.ACTION_SCREEN_ON));
+    h.postDelayed(giroSpie, 5000);
     girosubito();
     Log.i(TAG, "acceso, versione " + BuildConfig.VERSION_NAME);
   }
@@ -106,6 +109,8 @@ public class Guardiano extends AccessibilityService {
   public void onDestroy() {
     if (attivo == this) attivo = null;
     togliImpronta();
+    togliVelo();
+    try { unregisterReceiver(accesoSpento); } catch (Exception e) { }
     h.removeCallbacksAndMessages(null);
     filoSorveglia.shutdownNow();
     filoPonte.shutdownNow();
@@ -304,6 +309,137 @@ public class Guardiano extends AccessibilityService {
     return false;
   }
 
+  // ---------- lampi a schermo spento (Spie.java) ----------
+  // Il lampo: velo colorato pronto, schermo acceso per un attimo, schermo rispento. Mai mentre il browser lavora o a schermo gia acceso
+  // (webcam, qualcuno che usa il telefono). ORDINI-X dice rosso e arancio (ROBOT-X, risposta di "guardia"); il resto lo sa il telefono.
+  volatile String spiaRosso = "", zitte = "";            // zitte = chiavi degli arancioni gia toccati, "|k1|k2|"
+  volatile JSONArray spiaArancio = new JSONArray();      // [{k: chiave, t: nome dell'ordine}]
+  volatile long spiaOrdini = 0;                          // elapsedRealtime del controllo ordini, 0 = mai arrivato
+  long ultimoLampo = 0, acceso0 = SystemClock.elapsedRealtime();
+  android.widget.TextView velo;
+  boolean lampo = false;                                 // il velo e quello di un lampo: poi si rispegne
+  PowerManager.WakeLock lampoWl;
+
+  void leggiSpie(JSONObject x) {
+    if (x == null) return;                               // ROBOT-X vecchio: niente verde
+    spiaRosso = x.optString("rosso");
+    JSONArray l = x.optJSONArray("arancio");
+    spiaArancio = l == null ? new JSONArray() : l;
+    long eta = x.optLong("eta", -1);
+    spiaOrdini = eta < 0 ? 0 : SystemClock.elapsedRealtime() - eta;
+    StringBuilder b = new StringBuilder("|");            // si ricordano solo i toccati ancora in elenco
+    for (int i = 0; i < spiaArancio.length(); i++) { String k = spiaArancio.optJSONObject(i).optString("k"); if (zitte.contains("|" + k + "|")) b.append(k).append('|'); }
+    if (!b.toString().equals(zitte)) { zitte = b.toString(); prefs.edit().putString("spieZitte", zitte).apply(); }
+  }
+  String arancio() {
+    StringBuilder b = new StringBuilder();
+    JSONArray l = spiaArancio;
+    for (int i = 0; i < l.length(); i++) { JSONObject o = l.optJSONObject(i); if (!zitte.contains("|" + o.optString("k") + "|")) b.append(b.length() > 0 ? "\n" : "").append(o.optString("t")); }
+    return b.toString();
+  }
+  void zittisci() {
+    StringBuilder b = new StringBuilder("|");
+    JSONArray l = spiaArancio;
+    for (int i = 0; i < l.length(); i++) b.append(l.optJSONObject(i).optString("k")).append('|');
+    zitte = b.toString();
+    prefs.edit().putString("spieZitte", zitte).apply();
+    Log.i(TAG, "arancione toccato");
+  }
+  Spie.Colore coloreSpia() {
+    long ora = SystemClock.elapsedRealtime();
+    Sorveglia.Segni s = segni;
+    long etaPonte = ora - (ponteOk > 0 ? ponteOk : acceso0);
+    return Spie.scegli(robot, s, regole.sano(s, etaPonte < 90000), regole.guastoDaMs(ora), etaPonte, BuildConfig.MINUTO_MS,
+      spiaOrdini == 0 ? -1 : ora - spiaOrdini, spiaRosso, arancio(), inCarica());
+  }
+  boolean schermoAcceso() { return ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive(); }
+
+  final Runnable giroSpie = new Runnable() {
+    @Override public void run() {
+      h.postDelayed(this, 5000);
+      try {
+        if (velo != null || segni.lavora || Build.VERSION.SDK_INT < 28 || schermoAcceso()) return;
+        Spie.Colore c = coloreSpia();
+        long ora = SystemClock.elapsedRealtime();
+        if (c == Spie.Colore.NIENTE || ora - ultimoLampo < c.ogni - 2500) return;
+        ultimoLampo = ora;
+        lampeggia(c);
+      } catch (Exception e) { Log.w(TAG, "lampo: " + e); }
+    }
+  };
+  void lampeggia(Spie.Colore c) {
+    mostraVelo(c, c == Spie.Colore.ARANCIO ? "MANCA LA FOTO\n\n" + arancio() : c == Spie.Colore.ROSSO ? (spiaRosso.isEmpty() ? "ROBOT FERMO" : spiaRosso) : "");
+    lampo = true;
+    lampoWl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "robotb:lampo");
+    lampoWl.acquire(5000);
+    Log.i(TAG, "lampo " + c);
+    h.postDelayed(this::fineLampo, c == Spie.Colore.VERDE ? 1000 : 2000);
+  }
+  // Rispegne solo se nel frattempo il browser non ha cominciato a lavorare e nessuno ha toccato. Se non risponde non si spegne niente:
+  // ci pensa il telefono col suo tempo.
+  void fineLampo() {
+    if (!lampo) return;
+    filoDomande.execute(() -> {
+      Bundle b = null;
+      try { b = filoDomande.submit(() -> chiama(BROWSER + ".robot", "occupato", null)).get(1500, TimeUnit.MILLISECONDS); } catch (Exception e) { }
+      boolean libero = b != null && !b.getBoolean("occupato", true);
+      h.post(() -> {
+        if (!lampo) return;                              // toccato: lo schermo resta acceso
+        lampo = false;
+        if (lampoWl != null && lampoWl.isHeld()) lampoWl.release();
+        if (libero) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+        h.postDelayed(this::togliVelo, libero ? 700 : 0);
+      });
+    });
+  }
+
+  void mostraVelo(Spie.Colore c, String testo) {
+    togliVelo();
+    android.widget.TextView v = new android.widget.TextView(this);
+    v.setBackgroundColor(c.tinta);
+    v.setTextColor(android.graphics.Color.WHITE);
+    v.setTextSize(26);
+    v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    v.setGravity(android.view.Gravity.CENTER);
+    v.setPadding(40, 40, 40, 40);
+    v.setText(testo);
+    v.setOnClickListener(x -> { if (c == Spie.Colore.ARANCIO) zittisci(); togliVelo(); });
+    WindowManager.LayoutParams p = new WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+      android.graphics.PixelFormat.OPAQUE);
+    p.setTitle("SPIA " + c);
+    p.screenBrightness = c.luce;
+    if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+    if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);
+    ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(v, p);
+    velo = v;
+  }
+  void togliVelo() {
+    lampo = false;
+    h.removeCallbacks(viaVelo);
+    if (lampoWl != null && lampoWl.isHeld()) lampoWl.release();
+    if (velo == null) return;
+    try { ((WindowManager) getSystemService(WINDOW_SERVICE)).removeViewImmediate(velo); } catch (Exception e) { }
+    velo = null;
+  }
+  final Runnable viaVelo = this::togliVelo;
+
+  // Schermo acceso da una persona con un arancione aperto: si vede l'avviso, un tocco lo fa smettere (dopo un minuto si toglie da solo).
+  final android.content.BroadcastReceiver accesoSpento = new android.content.BroadcastReceiver() {
+    @Override public void onReceive(Context c, Intent i) {
+      if (velo != null) return;
+      h.postDelayed(() -> filoDomande.execute(() -> {
+        Bundle b = chiama(BROWSER + ".robot", "occupato", null);
+        if (b == null || b.getBoolean("occupato", true)) return;
+        h.post(() -> {
+          if (velo != null || !schermoAcceso() || SystemClock.elapsedRealtime() - schermoUsato < 15000 || coloreSpia() != Spie.Colore.ARANCIO) return;
+          mostraVelo(Spie.Colore.ARANCIO, "MANCA LA FOTO\n\n" + arancio() + "\n\nTocca per far smettere");
+          h.postDelayed(viaVelo, 60000);
+        });
+      }), 1500);
+    }
+  };
+
   // Browser chiuso = nessuno tiene sveglio il telefono a schermo spento: lo fa il controllore.
   void tieniSveglio(boolean on) {
     if (on && sveglio == null) {
@@ -366,6 +502,7 @@ public class Guardiano extends AccessibilityService {
     }
     ponteOk = SystemClock.elapsedRealtime();
     apkAuto = r.optBoolean("apkAuto", true);
+    leggiSpie(r.optJSONObject("spie"));
     JSONObject dove = r.optJSONObject("rete");
     if (dove != null) {   // ponte vecchio senza "rete": il diario resta qui e si rimanda
       if (!mioDiario.isEmpty()) { diario.mandate(mioDiario); prefs.edit().putString("diario", diario.testo()).apply(); }
@@ -456,6 +593,7 @@ public class Guardiano extends AccessibilityService {
   // ---------- azioni di Daniel (pagina ROBOT di PIENISSIMO-X, righe VG-... del foglio del robot) ----------
   void esegui(JSONObject a) {
     if (a == null) return;
+    togliVelo();   // i tocchi a distanza vanno all'app, non all'avviso arancione
     String cmd = a.optString("cmd"), t = a.optString("testo");
     try {
       switch (cmd) {

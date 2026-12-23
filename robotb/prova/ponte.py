@@ -28,6 +28,9 @@ class H(BaseHTTPRequestHandler):
         r = {"ok": True}
         if b.get("cmd") == "guardia":
             r.update(azioni=[], foto=False, apkAuto=False)
+            f = os.path.join(D, "spie.json")   # come ROBOT-X: rosso, arancio, eta
+            if os.path.exists(f):
+                r["spie"] = json.load(open(f))
             f = os.path.join(D, "azioni.json")
             if os.path.exists(f) and "controllore" in b.get("apk", ""):
                 r["azioni"] = json.load(open(f))
