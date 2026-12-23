@@ -70,6 +70,9 @@ def schermo(foto=None):
             v.append((i // 4 % w, i // 4 // w))
         elif 125 <= a <= 142 and 160 <= b <= 180 and 125 <= c <= 142:   # grigio trasparente sul verde
             g.append((i // 4 % w, i // 4 // w))
+    if v:   # solo dentro il tasto: altrove la pagina puo avere grigi uguali
+        x0, x1, y0, y1 = min(q[0] for q in v), max(q[0] for q in v), min(q[1] for q in v), max(q[1] for q in v)
+        g = [q for q in g if x0 <= q[0] <= x1 and y0 <= q[1] <= y1]
     centro = lambda p: ((min(q[0] for q in p) + max(q[0] for q in p)) / 2 / w, (min(q[1] for q in p) + max(q[1] for q in p)) / 2 / h) if len(p) > 40 else None
     if foto:
         with open(os.path.join(D, foto), "wb") as f:
