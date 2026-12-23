@@ -274,7 +274,7 @@ public class Guardiano extends AccessibilityService {
     try {
       for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
         AccessibilityNodeInfo r = w.getRoot();
-        b.append('[').append(r == null ? "senza contenuto" : r.getPackageName()).append("] ");
+        b.append('[').append(w.getTitle()).append(", tipo ").append(w.getType()).append(w.isActive() ? ", attiva" : "").append(", ").append(r == null ? "senza contenuto" : r.getPackageName()).append("] ");
         if (r != null) testi(r, b, 0);
       }
     } catch (Exception e) { b.append(e); }
