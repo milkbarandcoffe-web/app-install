@@ -286,7 +286,7 @@ try:
     t = time.time()
     json.dump([{"riga": 28, "cmd": "saluta", "testo": ""}], open(os.path.join(D, "azioni.json"), "w"))
     aspetta("    a comando, frase dopo", lambda: conta(": saluto Forza ragazzi") == 1 and manina(), 60)
-    spie(bianco=due[:1], volume=60, beepMin=100)
+    spie(bianco=[{**due[0], "k": "C9"}], volume=60, beepMin=100)   # chiave nuova: C1 e gia stato toccato in 3h e non deve tornare
     json.dump([{"riga": 29, "cmd": "saluta", "testo": "Una frase molto lunga, " * 8}], open(os.path.join(D, "azioni.json"), "w"))
     aspetta("    esito della voce", lambda: [e for x in guardie(t, True) for e in x.get("esiti", []) if e["riga"] == 28 and e["ok"]], 60)
     print("     ", [e["msg"] for x in guardie(t, True) for e in x.get("esiti", []) if e["riga"] in (28, 29)], flush=True)

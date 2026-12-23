@@ -603,7 +603,7 @@ public class Guardiano extends AccessibilityService {
         if (r != android.speech.tts.TextToSpeech.SUCCESS) { fineVoce(a, "manina, la voce ha dato errore"); return; }
         voceMsg = "manina con la voce" + piu + ", volume " + volumeMio + " su " + am.getStreamMaxVolume(s);
         voceDa = a;
-        h.postDelayed(() -> { if (v == voce) zittoVoce(); }, 20000);   // di solito tace prima, quando si toglie la manina
+        h.postDelayed(() -> { if (v == voce) zittoVoce(); }, durata(testo) + 5000);   // di solito tace prima, quando si toglie la manina
       }));
     } catch (Exception e) { Log.w(TAG, "voce: " + e); fineVoce(a, "manina senza voce: " + e.getMessage()); }
   }
