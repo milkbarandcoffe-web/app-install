@@ -36,7 +36,7 @@ jobs:
           echo "/opt/gradle/gradle-9.3.1/bin" >> "$GITHUB_PATH"
       - name: Regole e APK di prova
         run: |
-          gradle -p robotb testDebugUnitTest assembleDebug --no-daemon --stacktrace
+          gradle -p robotb testDebugUnitTest assembleDebug --no-daemon --stacktrace -PverCode=9999
           gradle assembleDebug --no-daemon --stacktrace -PappId=dz-app -PappNome=APPINSTALL-X -PappUnico=true -PverCode=9999   # alto: nella prova non deve aggiornarsi dalla release vera
       - name: Accelerazione del telefono simulato
         run: |

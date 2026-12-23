@@ -58,6 +58,44 @@ def accessibilita(*s):
     sh("settings put secure accessibility_enabled 1")
 
 
+def schermo(foto=None):
+    """Centro del tasto verde e centro dell'improntina grigia sullo schermo (frazioni 0-1), None se non ci sono."""
+    d = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    w, h = int.from_bytes(d[0:4], "little"), int.from_bytes(d[4:8], "little")
+    d = d[len(d) - w * h * 4:]
+    v, g = [], []
+    for i in range(0, w * h * 4, 4):
+        a, b, c = d[i], d[i + 1], d[i + 2]
+        if b > 240 and a < 20 and c < 20:
+            v.append((i // 4 % w, i // 4 // w))
+        elif 125 <= a <= 142 and 160 <= b <= 180 and 125 <= c <= 142:   # grigio trasparente sul verde
+            g.append((i // 4 % w, i // 4 // w))
+    if v:   # solo dentro il tasto: altrove la pagina puo avere grigi uguali
+        x0, x1, y0, y1 = min(q[0] for q in v), max(q[0] for q in v), min(q[1] for q in v), max(q[1] for q in v)
+        g = [q for q in g if x0 <= q[0] <= x1 and y0 <= q[1] <= y1]
+    centro = lambda p: ((min(q[0] for q in p) + max(q[0] for q in p)) / 2 / w, (min(q[1] for q in p) + max(q[1] for q in p)) / 2 / h) if len(p) > 40 else None
+    if foto:
+        with open(os.path.join(D, foto), "wb") as f:
+            f.write(b"P6 %d %d 255\n" % (w, h) + b"".join(d[i:i + 3] for i in range(0, w * h * 4, 4)))
+        print("     %s: %dx%d, tasto %s, improntina %s (%d punti)" % (foto, w, h, centro(v), centro(g), len(g)), flush=True)
+    return centro(v), centro(g)
+
+
+def improntina(chi):
+    schermo("improntina-%s.ppm" % chi.replace(" ", "-"))
+
+    def c():
+        v, g = schermo()
+        return v and g and abs(v[0] - g[0]) < 0.02 and abs(v[1] - g[1]) < 0.02
+    aspetta("   improntina di %s al centro del tasto" % chi, c, 40)
+    aspetta("   e poi sparisce", lambda: schermo()[1] is None, 30)
+
+
+def luce_piena():
+    f = sh("dumpsys window windows", ok=False)
+    return any("BrowserActivity" in x[:200] and "sbrt=1.0" in x for x in f.split("Window #"))
+
+
 server = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ponte.py"), D])
 try:
     adb("logcat", "-c", ok=False)
@@ -84,6 +122,100 @@ try:
     time.sleep(90)
     assert pid() == p and davanti(), "KO   3. ha toccato un browser sano"
     print("OK   3. browser sano: non toccato per 90 s", flush=True)
+
+    # 3b. improntina dove si tocca: click del browser e tocco del controllore (Daniel, 23/12/2026). Il tocco deve arrivare al tasto.
+    clic = lambda da: [x for x in ponte() if x.get("cmd") == "clic" and x["t"] >= da]
+    t = time.time()
+    json.dump([{"riga": 20, "id": "P-1", "cmd": "click", "testo": "TASTO"}], open(os.path.join(D, "comandi.json"), "w"))
+    aspetta("3b. click del browser arrivato al tasto", lambda: clic(t), 60)
+    improntina("robot browser")
+    v, t = schermo()[0], time.time()
+    json.dump([{"riga": 21, "cmd": "tocca", "testo": "%.4f,%.4f" % v}], open(os.path.join(D, "azioni.json"), "w"))
+    aspetta("    tocco del controllore arrivato al tasto", lambda: clic(t), 60)
+    improntina("controllore")
+    assert len(clic(t)) == 1, "KO   il tocco e arrivato %d volte" % len(clic(t))
+
+    # 3c. luce piena solo con l'avviso davanti
+    assert not luce_piena(), "KO   3c. luce piena senza avviso"
+    json.dump([{"riga": 22, "id": "P-2", "cmd": "allarme", "testo": "foto|PROVA"}], open(os.path.join(D, "comandi.json"), "w"))
+    aspetta("3c. avviso arancione: luce piena", luce_piena, 60)
+    json.dump([{"riga": 23, "id": "P-3", "cmd": "allarme", "testo": "spento"}], open(os.path.join(D, "comandi.json"), "w"))
+    aspetta("    avviso spento: luce come prima", lambda: not luce_piena(), 60)
+
+    # 3g. lampi a schermo spento (Spie.java): verde ogni minuto, arancione e rosso ogni 20 s, poi lo schermo si rispegne
+    sveglio = lambda: "mWakefulness=Awake" in sh("dumpsys power", ok=False)
+    comando = lambda n, c, t: json.dump([{"riga": n, "id": "P-%d" % n, "cmd": c, "testo": t}], open(os.path.join(D, "comandi.json"), "w"))
+    spie = lambda **x: json.dump(dict({"rosso": "", "arancio": [], "eta": 1000}, **x), open(os.path.join(D, "spie.json"), "w"))
+    lampi = lambda c: sh("logcat -d -s ROBOTB:I", ok=False).count(": lampo " + c)
+
+    def ritmo(c, sec, minimo, massimo):
+        n, accesi, t = lampi(c), 0, time.time()
+        while time.time() - t < sec:
+            accesi += sveglio()
+            time.sleep(0.5)
+        k = lampi(c) - n
+        print("     %s: %d lampi in %d s, schermo acceso %d volte su circa %d" % (c, k, sec, accesi, sec), flush=True)
+        assert minimo <= k <= massimo, "KO   3g. lampi " + c
+        aspetta("    schermo rispento", lambda: not sveglio(), 5)
+
+    sh("locksettings set-disabled true", ok=False)
+    sh("svc power stayon false")
+    sh("settings put system screen_off_timeout 15000")
+    comando(30, "schermo", "spento")
+    aspetta("3g. schermo spento da solo", lambda: not sveglio(), 90)
+    time.sleep(70)
+    assert lampi("") == 0, "KO   3g. lampo senza sapere come vanno gli ordini"
+    print("OK       ponte senza notizie degli ordini: nessun verde", flush=True)
+    spie()
+    aspetta("    primo lampo verde", lambda: lampi("VERDE") > 0, 40)
+    ritmo("VERDE", 125, 2, 3)
+    spie(arancio=[{"k": "A1", "t": "MARIO ROSSI, domani 09:30"}])
+    aspetta("    primo lampo arancione", lambda: lampi("ARANCIO") > 0, 60)
+    ritmo("ARANCIO", 62, 2, 4)
+    spie(rosso="ORDINE NON ENTRATO", arancio=[{"k": "A1", "t": "MARIO ROSSI, domani 09:30"}])
+    aspetta("    primo lampo rosso", lambda: lampi("ROSSO") > 0, 60)
+    ritmo("ROSSO", 62, 2, 4)
+    t = time.time()   # un lavoro del browser accende lo schermo e arriva in fondo
+    comando(31, "click", "TASTO")
+    aspetta("    click a schermo spento arrivato", lambda: clic(t), 60)
+    spie(arancio=[{"k": "A1", "t": "MARIO ROSSI, domani 09:30"}])   # qualcuno accende il telefono: vede l'avviso, lo tocca, smette
+    n = lampi("ARANCIO")
+    aspetta("    di nuovo arancione", lambda: lampi("ARANCIO") > n and not sveglio(), 90)
+    sh("input keyevent KEYCODE_WAKEUP")
+    time.sleep(3)   # il velo del lampo se n'e andato, resta solo l'avviso
+    aspetta("    telefono acceso a mano: avviso con il nome", lambda: "SPIA ARANCIO" in sh("dumpsys window windows", ok=False), 10)
+    time.sleep(1)
+    with open(os.path.join(D, "arancione.png"), "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    sh("input tap 160 320")
+    aspetta("    toccato: avviso via", lambda: "arancione toccato" in sh("logcat -d -s ROBOTB:I", ok=False) and "SPIA" not in sh("dumpsys window windows", ok=False), 10)
+    n, v = lampi("ARANCIO"), lampi("VERDE")
+    aspetta("    e torna il verde", lambda: lampi("VERDE") > v, 120)
+    assert lampi("ARANCIO") == n, "KO   3g. arancione anche dopo il tocco"
+    comando(32, "schermo", "acceso")
+    aspetta("    schermo riacceso, browser davanti", lambda: sveglio() and davanti(), 60)
+
+    # 3d. diario: corrente al cavo tolta e rimessa. Senza "rete" nella risposta (ponte vecchio) il diario resta e si rimanda.
+    diario = lambda x: any(v.endswith(":" + x) for g in guardie(0, True) for v in g.get("diario", "").split(";"))
+    sh("dumpsys battery unplug")
+    aspetta("3d. cavo senza corrente: nel diario", lambda: diario("cavo-"), 60)
+    sh("dumpsys battery reset")
+    aspetta("    corrente tornata: nel diario", lambda: diario("cavo+"), 60)
+
+    # 3e. il telefono sta su una Wi-Fi che non e quella della stampante: apre le Wi-Fi, tocca la rete giusta e rimette il browser davanti
+    sh("svc data disable")
+    aspetta("    telefono sulla sola Wi-Fi", lambda: "AndroidWifi" in sh("cmd wifi status", ok=False), 60)
+    t = time.time()
+    json.dump({"ip": "192.0.2.9", "wifi": "AndroidWifi", "torna": True}, open(os.path.join(D, "rete.json"), "w"))
+    aspetta("3e. ponte nuovo: rete riferita", lambda: any(x.get("rete", {}).get("stato") == "A" for x in guardie(t, True)), 90)
+    aspetta("    diario consegnato, non si rimanda", lambda: guardie(t, True) and "diario" not in guardie(t, True)[-1], 60)
+    aspetta("    Impostazioni aperte", lambda: "com.android.settings" in sh("dumpsys activity activities | grep -E 'ResumedActivity'", ok=False), 90)
+    # Qui Android 14 non fa leggere la pagina Wi-Fi al controllore: deve rinunciare senza toccare niente. Il tocco vero si prova sul telefono robot.
+    aspetta("    Wi-Fi toccata, oppure rinuncia pulita", lambda: any("AndroidWifi toccata," in x.get("agg", "") or "AndroidWifi non trovata" in x.get("agg", "") for x in guardie(t, True)), 150)
+    json.dump({"ip": "192.0.2.9", "wifi": "AndroidWifi", "torna": False}, open(os.path.join(D, "rete.json"), "w"))
+    aspetta("    browser di nuovo davanti", davanti, 60)
+    time.sleep(40)
+    assert davanti(), "KO   3e. il browser non e rimasto davanti"
 
     # 4. app chiusa di forza (come toglierla dai recenti)
     sh("am force-stop " + BR)

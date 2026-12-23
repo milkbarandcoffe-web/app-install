@@ -192,6 +192,10 @@ public class BrowserActivity extends Activity {
       }
     });
     mezzo.addView(web, new FrameLayout.LayoutParams(-1, -1));
+    dito = new android.widget.ImageView(this);
+    dito.setImageResource(R.drawable.impronta);
+    dito.setVisibility(View.GONE);
+    mezzo.addView(dito, new FrameLayout.LayoutParams(-2, -2));
     sopra = new TextView(this);
     sopra.setBackgroundColor(0xE0000000);
     sopra.setTextColor(AZZURRO);
@@ -335,12 +339,18 @@ public class BrowserActivity extends Activity {
   void schermo() {
     svegliaAccendi();
     boolean on = robot() && prefs.getBoolean("schermo", true);
-    android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
     if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    lp.screenBrightness = on ? 0.01f : android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
-    getWindow().setAttributes(lp);
+    luce();
     if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on); }
+  }
+  // 22/12/2026 (Daniel: schermo al minimo quando e acceso, "quando c'e l'avviso arancione o allarmi puo anche aumentare la luminosita"):
+  // piena luce solo col velo rosso o arancio davanti; poi torna quella del telefono (tenuta al minimo) o quella dello schermo sempre acceso.
+  void luce() {
+    android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+    lp.screenBrightness = allarmeSuona ? android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+      : robot() && prefs.getBoolean("schermo", true) ? 0.01f : android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+    getWindow().setAttributes(lp);
   }
 
   // ---------- allarme (16/12/2026, richiesta Daniel) ----------
@@ -410,12 +420,14 @@ public class BrowserActivity extends Activity {
         } catch (Exception e) { }
       }
       allarmeSuona = true;
+      luce();
     } else {
       try { if (suono != null) suono.stop(); } catch (Exception e) { }
       suono = null;
       if (velo != null) { velo.clearAnimation(); velo.setVisibility(View.GONE); }
       allarmeSuona = false;
       allarmeDaPonte = false;
+      luce();
     }
   }
   // 16/12/2026 (Daniel: "aggiungi anche suono allarme"): suono scelto dal tasto ⚙ (selettore suoni di Android), salvato in prefs.
@@ -492,12 +504,24 @@ public class BrowserActivity extends Activity {
           if (j == null) continue;
           boolean ok;
           String msg = "";
-          try { Stampa.comanda(j); ok = true; fatte++; } catch (Exception e) { ok = false; msg = String.valueOf(e.getMessage()); ultimoErrore = msg; }
+          // 23/12/2026: esito perso per strada (rete caduta) = PRINT-X la rimanda; gia uscita, si risponde solo "fatta". Mai due biglietti uguali.
+          String chi = j.optString("id"), uscite = prefs.getString("stampate", "");
+          boolean gia = !chi.isEmpty() && uscite.contains("," + chi + ",");
+          try {
+            if (!gia) {
+              Stampa.comanda(j);
+              fatte++;
+              String x = (uscite.isEmpty() ? "," : uscite) + chi + ",";
+              if (x.length() > 4000) x = x.substring(x.indexOf(',', x.length() - 3500));
+              prefs.edit().putString("stampate", x).commit();
+            }
+            ok = true;
+          } catch (Exception e) { ok = false; msg = String.valueOf(e.getMessage()); ultimoErrore = msg; }
           try {
             JSONObject es = new JSONObject();
             es.put("id", j.optString("id"));
             es.put("ok", ok);
-            es.put("msg", ok ? "stampata dal robot" : msg);
+            es.put("msg", gia ? "gia stampata dal robot" : ok ? "stampata dal robot" : msg);
             manda(es, "stampa_esito", null, stampaPonte);
           } catch (Exception e) { }
         }
@@ -769,15 +793,16 @@ public class BrowserActivity extends Activity {
   // schermo acceso al minimo e lo lascia spegnere 15 s dopo l'ultimo comando. Sicurezza: al massimo 10 minuti di fila.
   PowerManager.WakeLock lavoroWl;
   long lavoroFine = 0;
+  boolean occupato() { return eseguo || corrente != null || !coda.isEmpty() || carica; }
   @SuppressWarnings("deprecation")
   void schermoLavoro() {
     if (!robot()) return;
     long ora = SystemClock.uptimeMillis();
-    boolean occupato = eseguo || corrente != null || !coda.isEmpty() || carica;
-    if (occupato) {
+    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+    if (occupato()) {
       lavoroFine = ora + 15000;
+      if (lavoroWl != null && lavoroWl.isHeld() && !pm.isInteractive()) lavoroWl.release();   // spento da altri (lampo, tasto): si riaccende
       if (lavoroWl == null || !lavoroWl.isHeld()) {
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         lavoroWl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "dzinstall:lavoro");
         lavoroWl.setReferenceCounted(false);
         lavoroWl.acquire(10 * 60 * 1000L);
@@ -871,10 +896,38 @@ public class BrowserActivity extends Activity {
     });
   }
 
+  // 23/12/2026 (Daniel: "un'improntina digitalina piccolina che tocca", per divertimento): dove il robot clicca compare per un attimo.
+  // Sta sopra la pagina, non dentro: la pagina non cambia (testi e attesa automatica) e i tocchi passano. Punto = frazioni della pagina visibile.
+  static final long IMPRONTA_MS = BuildConfig.DEBUG ? 6000 : 700;   // nella prova resta di piu, per vederla
+  android.widget.ImageView dito;
+  final Runnable viaImpronta = () -> dito.setVisibility(View.GONE);
+  void mostraImpronta(JSONArray p) {
+    if (p == null || p.length() != 2) return;
+    double x = p.optDouble(0), y = p.optDouble(1);
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
+    android.graphics.drawable.Drawable d = dito.getDrawable();
+    dito.setTranslationX((float) (web.getLeft() + x * web.getWidth()) - d.getIntrinsicWidth() / 2f);
+    dito.setTranslationY((float) (web.getTop() + y * web.getHeight()) - d.getIntrinsicHeight() / 2f);
+    dito.setVisibility(View.VISIBLE);
+    h.removeCallbacks(viaImpronta);
+    h.postDelayed(viaImpronta, IMPRONTA_MS);
+  }
+  // Esegue il comando e segna dove e arrivato il primo tocco (campo "p" della risposta).
+  static String conImpronta(String a) {
+    return ";(function(){var q=null,f=function(v){try{if(q)return;var x=v.clientX,y=v.clientY,w=window.visualViewport;"
+      + "if(!x&&!y){var b=v.target.getBoundingClientRect();x=b.left+b.width/2;y=b.top+b.height/2}"
+      + "q=w?[(x-w.offsetLeft)/w.width,(y-w.offsetTop)/w.height]:[x/innerWidth,y/innerHeight]}catch(e){}};"
+      + "addEventListener('pointerdown',f,true);addEventListener('click',f,true);"
+      + "var r=ABX.esegui(" + a + ");"
+      + "removeEventListener('pointerdown',f,true);removeEventListener('click',f,true);"
+      + "if(r&&q)r.p=q;return JSON.stringify(r)})()";
+  }
+
   interface Foto { void fatto(String b64); }
 
   // Foto della WebView: JPEG lato lungo max 1080 px, qualita 60.
   void foto(Foto f0) {
+    if (dito.getVisibility() == View.VISIBLE) { h.postDelayed(() -> foto(f0), IMPRONTA_MS); return; }   // mai l'improntina nella foto
     final boolean[] dato = {false};
     Foto f = b64 -> { if (dato[0]) return; dato[0] = true; f0.fatto(b64); };
     h.postDelayed(() -> f.fatto(null), 3000); // se la foto non arriva, lo stato parte lo stesso
@@ -1066,9 +1119,10 @@ public class BrowserActivity extends Activity {
           if (conN) a.put("n", n);
           a.put("testo", testo);
           if ("scroll".equals(cmd)) a.put("dir", testo.trim().toLowerCase());
-          web.evaluateJavascript(pagina + ";JSON.stringify(ABX.esegui(" + a + "))", r -> {
+          web.evaluateJavascript(pagina + conImpronta(a.toString()), r -> {
             try {
               JSONObject e = new JSONObject(new JSONArray("[" + r + "]").getString(0));
+              mostraImpronta(e.optJSONArray("p"));
               fine(c, e.optBoolean("ok"), e.optString("msg"));
             } catch (Exception er) { fine(c, false, "pagina non pronta"); }
           });
