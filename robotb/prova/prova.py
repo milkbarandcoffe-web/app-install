@@ -130,6 +130,7 @@ try:
     aspetta("3b. click del browser arrivato al tasto", lambda: clic(t), 60)
     improntina("robot browser")
     v, t = schermo()[0], time.time()
+    v0 = v
     json.dump([{"riga": 21, "cmd": "tocca", "testo": "%.4f,%.4f" % v}], open(os.path.join(D, "azioni.json"), "w"))
     aspetta("    tocco del controllore arrivato al tasto", lambda: clic(t), 60)
     improntina("controllore")
@@ -192,6 +193,47 @@ try:
     n, v = lampi("ARANCIO"), lampi("VERDE")
     aspetta("    e torna il verde", lambda: lampi("VERDE") > v, 120)
     assert lampi("ARANCIO") == n, "KO   3g. arancione anche dopo il tocco"
+
+    # 3h. vaschetta chantilly: schermo bianco che resta acceso, beep ogni 30 s, uno per volta, un tocco lo spegne
+    vede = lambda: "SPIA BIANCO" in sh("dumpsys window windows", ok=False)
+    conta = lambda x: sh("logcat -d -s ROBOTB:I", ok=False).count(x)
+    aspetta("3h. schermo spento prima della prova", lambda: not sveglio(), 30)
+    due = [{"k": "C1", "t": "NUOVA VASCHETTA CHANTILLY S\n\nMICHELA FINOTTO\nritiro oggi 10:00"},
+           {"k": "C2", "t": "CHANTILLY: RISPOSTA DA LEGGERE\n\nMARIO ROSSI\nritiro oggi 11:00\n\n\"ok grazie, a che ora chiudete?\""}]
+    spie(bianco=due, volume=60)
+    aspetta("    avviso bianco a schermo acceso", lambda: vede() and sveglio(), 60)
+    time.sleep(2)
+    with open(os.path.join(D, "bianco-1.png"), "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    n = conta(": beep")
+    for _ in range(35):   # lo schermo si spegnerebbe dopo 15 s: deve restare acceso
+        assert vede() and sveglio(), "KO   3h. avviso sparito da solo"
+        time.sleep(1.8)
+    k = conta(": beep") - n
+    print("     %d beep in circa 65-90 s, avviso sempre davanti" % k, flush=True)
+    assert 2 <= k <= 4, "KO   3h. beep"
+    t = time.time()   # il robot lavora mentre l'avviso e aperto: il lavoro arriva in fondo e l'avviso torna
+    comando(33, "click", "TASTO")
+    aspetta("    click del robot arrivato con l'avviso aperto", lambda: clic(t), 60)
+    aspetta("    avviso davanti dopo il lavoro", lambda: vede() and sveglio(), 90)
+    t = time.time()   # comando da fuori: l'avviso si toglie, il tocco arriva alla pagina
+    json.dump([{"riga": 24, "cmd": "tocca", "testo": "%.4f,%.4f" % v0}], open(os.path.join(D, "azioni.json"), "w"))
+    aspetta("    tocco a distanza arrivato alla pagina, non all'avviso", lambda: clic(t), 60)
+    assert conta("bianco toccato") == 0, "KO   3h. il tocco a distanza ha chiuso l'avviso"
+    aspetta("    avviso di nuovo davanti", lambda: vede() and sveglio(), 60)
+    time.sleep(1)
+    sh("input tap 160 320")
+    aspetta("    toccato il primo: letto, arriva il secondo", lambda: conta("bianco toccato C1") == 1 and conta("bianco mostrato C2") >= 1 and vede(), 15)
+    time.sleep(1)
+    with open(os.path.join(D, "bianco-2.png"), "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    sh("input tap 160 320")
+    aspetta("    toccato il secondo: avviso via", lambda: conta("bianco toccato C2") == 1 and not vede(), 15)
+    aspetta("    schermo di nuovo a riposo", lambda: not sveglio(), 30)
+    n, v = conta(": beep"), lampi("VERDE")
+    time.sleep(70)
+    assert conta(": beep") == n and not vede(), "KO   3h. suona ancora dopo il tocco"
+    aspetta("    niente piu beep, tornano i lampi verdi", lambda: lampi("VERDE") > v, 90)
     comando(32, "schermo", "acceso")
     aspetta("    schermo riacceso, browser davanti", lambda: sveglio() and davanti(), 60)
 

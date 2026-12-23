@@ -5,7 +5,8 @@ package com.dz.robotb;
 
 final class Spie {
   enum Colore {
-    NIENTE(0, 0, 0f), VERDE(60000, 0xFF00C853, 0.3f), ARANCIO(20000, 0xFFFF8F00, 1f), ROSSO(20000, 0xFFD50000, 1f);
+    NIENTE(0, 0, 0f), VERDE(60000, 0xFF00C853, 0.3f), ARANCIO(20000, 0xFFFF8F00, 1f), ROSSO(20000, 0xFFD50000, 1f),
+    BIANCO(0, 0xFFFFFFFF, 1f);   // non e un lampo: avviso fisso con beep (Guardiano.giroBianco)
     final long ogni; final int tinta; final float luce;
     Colore(long o, int t, float l) { ogni = o; tinta = t; luce = l; }
   }
