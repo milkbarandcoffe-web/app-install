@@ -415,7 +415,7 @@ public class Guardiano extends AccessibilityService {
     if (nuovo || ora - ultimoBeep >= beepMin * BuildConfig.MINUTO_MS) { ultimoBeep = ora; beep(); }
     if (lampo) return true;                              // finisce il lampo, poi tocca a questo
     Sorveglia.Segni s = segni;
-    if (s.lavora || s.aggiorna || ora - azioneUsata < 15000) { if (!biancoSu.isEmpty()) togliVelo(); return true; }
+    if (s.lavora || s.aggiorna || ora - azioneUsata < 15000 || ora < riavvioFino) { if (!biancoSu.isEmpty()) togliVelo(); return true; }
     boolean davanti = velo != null && !biancoSu.isEmpty();
     int n = l.size(), p = posto(l, biancoUlt);
     if (p < 0) p = biancoPos % n;                        // appena toccato: tocca a quello che ne ha preso il posto
@@ -1003,21 +1003,83 @@ public class Guardiano extends AccessibilityService {
     try { return getPackageManager().getApplicationInfo(p, 0).enabled; } catch (Exception e) { return null; }
   }
 
-  // Menu di spegnimento con l'azione di Android, poi "Riavvia" cercato per scritta (Samsung chiede di toccarlo due volte).
+  // Riavvio del telefono. 23/12/2026: sul Samsung vero il menu di spegnimento si apriva ma "Riavvia" non veniva premuto (premiTesto, 2 volte
+  // su 2). Ora si tocca lo schermo, come nella prova a mano del 18/12 che ha funzionato. Primo giro: dove si legge la scritta, due volte
+  // (Samsung chiede conferma). Se il telefono e ancora acceso, secondo giro nei due punti di quella prova, dalla schermata iniziale: se il
+  // menu non si apre il tocco non finisce su una pagina di Pienissimo.
+  static final String[] RIAVVIA = {"Riavvia", "Riavvio", "Restart"};
+  static final float[][] RIAVVIA_SAMSUNG = {{0.719f, 0.315f}, {0.5f, 0.438f}};   // Galaxy A13, schermo in piedi
+  volatile long riavvioFino = 0;                         // elapsedRealtime: fino ad allora niente avvisi davanti al menu
   void riavviaTelefono(JSONObject a) {
+    if (SystemClock.elapsedRealtime() < riavvioFino) { if (a != null) esito(a, false, "riavvio gia in corso"); return; }
     segnaRiavvio();
-    sveglia();
+    riavvioFino = SystemClock.elapsedRealtime() + 45000;
+    togliVelo();
+    svegliaPer(45000);
     if (a != null) esito(a, true, "riavvio del telefono: parte fra 6 secondi");
     girosubito();
-    h.postDelayed(() -> {
-      if (!performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)) return;
-      h.postDelayed(() -> premiRiavvia(0), 2000);
-    }, 6000);
+    Runnable via = () -> menuRiavvio(false);
+    h.postDelayed(() -> aSchermoAcceso(via, via), 6000);
   }
-  void premiRiavvia(int volta) {
-    if (volta >= 4) { performGlobalAction(GLOBAL_ACTION_BACK); return; }
-    premiTesto(new String[] {"Riavvia", "Riavvio", "Restart"});
-    h.postDelayed(() -> premiRiavvia(volta + 1), 2500);
+  void menuRiavvio(boolean aPosizione) {
+    togliVelo();
+    if (!performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)) { riavvioFallito("il menu di spegnimento non si apre"); return; }
+    h.postDelayed(() -> {
+      boolean uno = premiRiavvia(aPosizione, 0);
+      h.postDelayed(() -> {
+        boolean due = premiRiavvia(aPosizione, 1);
+        h.postDelayed(() -> {                            // ancora qui: non si e riavviato
+          performGlobalAction(GLOBAL_ACTION_BACK);
+          DisplayMetrics m = schermo();
+          if (aPosizione) riavvioFallito("toccato a posizione, non e partito");
+          else if (!"samsung".equalsIgnoreCase(Build.MANUFACTURER) || m.widthPixels > m.heightPixels) riavvioFallito(uno || due ? "scritta toccata, non e partito" : "scritta non trovata");
+          else {
+            Log.w(TAG, "riavvio: scritta " + (uno ? "toccata" : "non trovata") + ", provo a posizione");
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            h.postDelayed(() -> menuRiavvio(true), 2000);
+          }
+        }, 6000);
+      }, 2500);
+    }, 2000);
+  }
+  boolean premiRiavvia(boolean aPosizione, int passo) {
+    DisplayMetrics m = schermo();
+    float x, y;
+    if (aPosizione) { x = RIAVVIA_SAMSUNG[passo][0] * m.widthPixels; y = RIAVVIA_SAMSUNG[passo][1] * m.heightPixels; }
+    else {
+      android.graphics.Rect q = scrittaRiavvia();
+      if (q == null) return false;
+      x = q.exactCenterX(); y = q.exactCenterY();
+    }
+    Path p = new Path();
+    p.moveTo(x, y);
+    Log.i(TAG, "riavvio: tocco " + Math.round(x) + "," + Math.round(y) + (aPosizione ? " a posizione" : " sulla scritta"));
+    return dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, 80)).build(), null, null);
+  }
+  // Dove sta "Riavvia" nel menu, null se non si legge. Mai nella pagina del browser, che potrebbe avere la stessa parola.
+  android.graphics.Rect scrittaRiavvia() {
+    java.util.ArrayList<AccessibilityNodeInfo> radici = new java.util.ArrayList<>();
+    try { for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) { AccessibilityNodeInfo r = w.getRoot(); if (r != null) radici.add(r); } } catch (Exception e) { }
+    AccessibilityNodeInfo ra = getRootInActiveWindow(); if (ra != null) radici.add(ra);
+    for (AccessibilityNodeInfo r : radici) {
+      if (r.getPackageName() != null && BROWSER.contentEquals(r.getPackageName())) continue;
+      for (String t : RIAVVIA) for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByText(t)) {
+        if (n == null) continue;
+        CharSequence x = n.getText() != null ? n.getText() : n.getContentDescription();
+        if (x == null || !x.toString().trim().equalsIgnoreCase(t)) continue;
+        android.graphics.Rect q = new android.graphics.Rect();
+        n.getBoundsInScreen(q);
+        if (!q.isEmpty()) return q;
+      }
+    }
+    return null;
+  }
+  void riavvioFallito(String perche) {
+    riavvioFino = 0;
+    nota = "riavvio del telefono NON riuscito: " + perche + " " + new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ITALY).format(new java.util.Date());
+    Log.w(TAG, nota);
+    if (robot) apriBrowser();
+    girosubito();
   }
   boolean premiTesto(String[] testi) {
     java.util.ArrayList<AccessibilityNodeInfo> radici = new java.util.ArrayList<>();

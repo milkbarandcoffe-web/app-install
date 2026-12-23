@@ -308,6 +308,16 @@ try:
     accessibilita(ACC_A)
     t = time.time()
     aspetta("8. controllore spento: riprende la riserva", lambda: guardie(t, False), 200)
+
+    # 9. riavvio vero del telefono, dal foglio: menu di spegnimento e tocco sulla scritta (qui "Restart"). Per ultima: dopo si riparte da capo.
+    accessibilita(ACC_B)
+    t = time.time()
+    aspetta("9. controllore di nuovo al lavoro", lambda: guardie(t, True), 90)
+    avvio, t = sh("cat /proc/sys/kernel/random/boot_id"), time.time()
+    json.dump([{"riga": 9, "cmd": "riavvia_telefono", "testo": ""}], open(os.path.join(D, "azioni.json"), "w"))
+    aspetta("   comando riavvia_telefono: esito tornato", lambda: [x for x in guardie(t, True) if any(e["riga"] == 9 and e["ok"] for e in x.get("esiti", []))], 90)
+    aspetta("   telefono riavviato davvero", lambda: sh("cat /proc/sys/kernel/random/boot_id", ok=False) not in ("", avvio), 240)
+    aspetta("   e ripartito", lambda: sh("getprop sys.boot_completed", ok=False) == "1", 240)
     print("TUTTO OK", flush=True)
 finally:
     server.kill()
