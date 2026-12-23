@@ -793,6 +793,12 @@ public class BrowserActivity extends Activity {
   // schermo acceso al minimo e lo lascia spegnere 15 s dopo l'ultimo comando. Sicurezza: al massimo 10 minuti di fila.
   PowerManager.WakeLock lavoroWl;
   long lavoroFine = 0;
+  @SuppressWarnings("deprecation")
+  void accendi(long ms) {   // chiesto dal ROBOT CONTROLLORE (RobotStato "sveglia"): lampi, avvisi, foto, tocchi
+    try {
+      ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "dzinstall:controllore").acquire(ms);
+    } catch (Exception e) { }
+  }
   boolean occupato() { return eseguo || corrente != null || !coda.isEmpty() || carica; }
   @SuppressWarnings("deprecation")
   void schermoLavoro() {
