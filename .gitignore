@@ -5,3 +5,4 @@ esiti/
 local.properties
 *.iml
 .idea/
+__pycache__/
