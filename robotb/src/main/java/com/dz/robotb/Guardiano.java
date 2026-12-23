@@ -250,7 +250,7 @@ public class Guardiano extends AccessibilityService {
       return;
     }
     if (!trovata && BuildConfig.DEBUG) Log.w(TAG, "si vede: " + vista());
-    boolean aPosto = !trovata && nascoste() && toccaPrimaRete();
+    boolean aPosto = !trovata && "SM-A137F".equals(Build.MODEL) && nascoste() && toccaPrimaRete();
     h.postDelayed(() -> {
       if (robot) apriBrowser();
       boolean ok = Ritorno.stato(mioIp(), stampanteIp) == 'S';
@@ -263,6 +263,7 @@ public class Guardiano extends AccessibilityService {
   // Android puo non far leggere la pagina Wi-Fi ai servizi di accessibilita (visto sul telefono simulato con Android 14: finestra davanti,
   // contenuto vuoto). Allora si tocca la prima rete disponibile: sul Samsung A13 le reti salvate stanno in cima (visto 23/12/2026) e salvate
   // sono solo quella della stampante e la riserva. Se e un'altra chiede la password: il browser torna davanti e non succede niente.
+  // SOLO su quel modello: altrove nello stesso punto puo esserci l'interruttore del Wi-Fi (successo sul telefono simulato: rimasto senza rete).
   static final float RETE_X = 0.40f, RETE_Y = 0.494f;
   boolean nascoste() {
     try {
