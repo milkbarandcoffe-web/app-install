@@ -346,6 +346,7 @@ public class Guardiano extends AccessibilityService {
   String biancoUlt = "";                                 // ultimo mostrato: se il browser lavora in mezzo si riparte da li
   int biancoPos = 0;                                     // il suo posto in elenco
   long biancoDal = 0;                                    // elapsedRealtime da quando si vede
+  long biancoCambio = 0;                                 // elapsedRealtime da quando e un avviso DIVERSO da quello di prima: subito dopo il tocco non vale
   final java.util.Set<String> biancoVisti = new java.util.HashSet<>();   // gia annunciati col beep
   boolean eraSpento = false;                             // lo schermo era spento prima dell'avviso: dopo il tocco si rispegne
   long ultimoBeep = -10 * 60000L;
@@ -433,12 +434,13 @@ public class Guardiano extends AccessibilityService {
     }
     velo.setBackgroundColor(Spie.grigio(p, n));
     if (!davanti || !k.equals(biancoSu)) { biancoDal = ora; Log.i(TAG, "bianco mostrato " + k + " " + (p + 1) + "/" + n); }
+    if (!k.equals(biancoUlt)) biancoCambio = ora;
     biancoSu = biancoUlt = k;
     biancoPos = p;
     return true;
   }
   void toccatoBianco() {
-    if (biancoSu.isEmpty() || SystemClock.elapsedRealtime() - biancoDal < TOCCO_MS) { Log.i(TAG, "bianco: tocco troppo presto"); return; }
+    if (biancoSu.isEmpty() || SystemClock.elapsedRealtime() - biancoCambio < TOCCO_MS) { Log.i(TAG, "bianco: tocco troppo presto"); return; }
     String k = biancoSu;
     java.util.List<JSONObject> l = bianchi();
     int p = posto(l, k);
