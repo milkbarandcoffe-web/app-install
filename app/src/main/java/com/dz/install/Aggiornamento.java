@@ -54,7 +54,7 @@ public class Aggiornamento extends BroadcastReceiver {
         String[] r = release(BuildConfig.APP_ID);
         String mia = Guardiano.versione(g);
         if (r == null) { stato = "versione online non letta"; return; }
-        if (!MainActivity.piuNuova(r[0], mia)) { stato = "aggiornato (" + mia + ")"; if (!controllore(g, false)) webcam(g, false); return; }
+        if (!MainActivity.piuNuova(r[0], mia)) { stato = "aggiornato (" + mia + ")"; if (!controllore(g, false) && !webcam(g, false)) serverStampa(g); return; }
         // Il browser sta facendo un lavoro (ordine, remind): si aspetta. Al massimo 10 minuti, poi si riprova al giro dopo.
         for (int i = 0; i < 60; i++) {
           BrowserActivity b = BrowserActivity.attiva;
@@ -117,6 +117,15 @@ public class Aggiornamento extends BroadcastReceiver {
   }
   static boolean controllore(Context c, boolean obbligo) { return compagno(c, "controllore", Guardiano.CONTROLLORE, "robot-b", obbligo); }
   static boolean webcam(Context c, boolean obbligo) { return compagno(c, "webcam", "com.dz.webcam", "robot-webcam", obbligo); }
+  // 23/12/2026 (Daniel: "un altro APK che pensa solo ed esclusivamente alla stampa"): SERVER-STAMPA (stampa/, release server-stampa). Sul telefono
+  // robot lo installa da solo una volta; se poi qualcuno lo toglie non lo rimette. Dopo lo tiene aggiornato come gli altri.
+  static boolean serverStampa(Context c) {
+    android.content.SharedPreferences p = c.getSharedPreferences("abx", Context.MODE_PRIVATE);
+    boolean ce = true;
+    try { c.getPackageManager().getPackageInfo("com.dz.stampa", 0); } catch (Exception e) { ce = false; }
+    if (ce && !p.getBoolean("serverStampa", false)) p.edit().putBoolean("serverStampa", true).apply();
+    return compagno(c, "server di stampa", "com.dz.stampa", "server-stampa", !ce && p.getBoolean("robot", false) && !p.getBoolean("serverStampa", false));
+  }
   // obbligo = anche se non c'e ancora o e gia aggiornato. true = installazione partita.
   static boolean compagno(Context c, String nome, String pacchetto, String tag, boolean obbligo) {
     String mio = "";
