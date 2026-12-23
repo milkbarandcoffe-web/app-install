@@ -182,6 +182,7 @@ try:
     n = lampi("ARANCIO")
     aspetta("    di nuovo arancione", lambda: lampi("ARANCIO") > n and not sveglio(), 90)
     sh("input keyevent KEYCODE_WAKEUP")
+    time.sleep(3)   # il velo del lampo se n'e andato, resta solo l'avviso
     aspetta("    telefono acceso a mano: avviso con il nome", lambda: "SPIA ARANCIO" in sh("dumpsys window windows", ok=False), 10)
     time.sleep(1)
     with open(os.path.join(D, "arancione.png"), "wb") as f:

@@ -426,8 +426,7 @@ public class Guardiano extends AccessibilityService {
 
   // Schermo acceso da una persona con un arancione aperto: si vede l'avviso, un tocco lo fa smettere (dopo un minuto si toglie da solo).
   final android.content.BroadcastReceiver accesoSpento = new android.content.BroadcastReceiver() {
-    @Override public void onReceive(Context c, Intent i) {
-      if (velo != null) return;
+    @Override public void onReceive(Context c, Intent i) {   // vale anche se un lampo sta finendo: si riguarda dopo 1,5 s
       h.postDelayed(() -> filoDomande.execute(() -> {
         Bundle b = chiama(BROWSER + ".robot", "occupato", null);
         if (b == null || b.getBoolean("occupato", true)) return;
