@@ -904,28 +904,51 @@ public class BrowserActivity extends Activity {
 
   // 23/12/2026 (Daniel: "un'improntina digitalina piccolina che tocca", per divertimento): dove il robot clicca compare per un attimo.
   // Sta sopra la pagina, non dentro: la pagina non cambia (testi e attesa automatica) e i tocchi passano. Punto = frazioni della pagina visibile.
-  static final long IMPRONTA_MS = BuildConfig.DEBUG ? 6000 : 700;   // nella prova resta di piu, per vederla
+  static final long IMPRONTA_MS = BuildConfig.DEBUG ? 6000 : 2000;   // nella prova resta di piu, per vederla
+  static final long TOCCO_FOTO_MS = 8000;   // nelle foto (ROBOT, SCHERMO) si vede l'ultimo tocco, se e di pochi secondi fa
   android.widget.ImageView dito;
+  static volatile long toccoOra = -TOCCO_FOTO_MS;           // elapsedRealtime dell'ultimo tocco
+  static volatile float toccoX, toccoY;                     // punto dello schermo intero (pixel), per le foto del controllore
+  float ditoX, ditoY;                                       // lo stesso punto dentro la WebView
   final Runnable viaImpronta = () -> dito.setVisibility(View.GONE);
   void mostraImpronta(JSONArray p) {
     if (p == null || p.length() != 2) return;
     double x = p.optDouble(0), y = p.optDouble(1);
     if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
     android.graphics.drawable.Drawable d = dito.getDrawable();
+    ditoX = (float) (x * web.getWidth());
+    ditoY = (float) (y * web.getHeight());
+    int[] su = new int[2];
+    web.getLocationOnScreen(su);
+    toccoX = su[0] + ditoX;
+    toccoY = su[1] + ditoY;
+    toccoOra = SystemClock.elapsedRealtime();
     dito.setTranslationX((float) (web.getLeft() + x * web.getWidth()) - d.getIntrinsicWidth() / 2f);
     dito.setTranslationY((float) (web.getTop() + y * web.getHeight()) - d.getIntrinsicHeight() / 2f);
     dito.setVisibility(View.VISIBLE);
     h.removeCallbacks(viaImpronta);
     h.postDelayed(viaImpronta, IMPRONTA_MS);
   }
-  // Esegue il comando e segna dove e arrivato il primo tocco (campo "p" della risposta).
+  void segnaTocco(Bitmap b) {
+    if (SystemClock.elapsedRealtime() - toccoOra > TOCCO_FOTO_MS) return;
+    try {
+      android.graphics.drawable.Drawable d = getDrawable(R.drawable.impronta).mutate();
+      int w = d.getIntrinsicWidth(), hh = d.getIntrinsicHeight(), x = Math.round(ditoX) - w / 2, y = Math.round(ditoY) - hh / 2;
+      d.setBounds(x, y, x + w, y + hh);
+      d.setAlpha(170);
+      d.draw(new Canvas(b));
+    } catch (Exception e) { /* e solo un disegno */ }
+  }
+  // Esegue il comando e segna dove e arrivato il primo tocco (campo "p" della risposta). Se scrive in un campo o sceglie una voce non c'e
+  // un tocco: vale il centro del campo.
   static String conImpronta(String a) {
     return ";(function(){var q=null,f=function(v){try{if(q)return;var x=v.clientX,y=v.clientY,w=window.visualViewport;"
-      + "if(!x&&!y){var b=v.target.getBoundingClientRect();x=b.left+b.width/2;y=b.top+b.height/2}"
+      + "if(!x&&!y){var t=v.target,s=t.nextElementSibling;if(t.tagName==='SELECT'&&s&&s.classList.contains('select2'))t=s;"
+      + "var b=t.getBoundingClientRect();if(!b.width&&!b.height)return;x=b.left+b.width/2;y=b.top+b.height/2}"
       + "q=w?[(x-w.offsetLeft)/w.width,(y-w.offsetTop)/w.height]:[x/innerWidth,y/innerHeight]}catch(e){}};"
-      + "addEventListener('pointerdown',f,true);addEventListener('click',f,true);"
+      + "var ev=['pointerdown','click','focusin','input'];ev.forEach(function(n){addEventListener(n,f,true)});"
       + "var r=ABX.esegui(" + a + ");"
-      + "removeEventListener('pointerdown',f,true);removeEventListener('click',f,true);"
+      + "ev.forEach(function(n){removeEventListener(n,f,true)});"
       + "if(r&&q)r.p=q;return JSON.stringify(r)})()";
   }
 
@@ -933,20 +956,21 @@ public class BrowserActivity extends Activity {
 
   // Foto della WebView: JPEG lato lungo max 1080 px, qualita 60.
   void foto(Foto f0) {
-    if (dito.getVisibility() == View.VISIBLE) { h.postDelayed(() -> foto(f0), IMPRONTA_MS); return; }   // mai l'improntina nella foto
     final boolean[] dato = {false};
     Foto f = b64 -> { if (dato[0]) return; dato[0] = true; f0.fatto(b64); };
     h.postDelayed(() -> f.fatto(null), 3000); // se la foto non arriva, lo stato parte lo stesso
     int w = web.getWidth(), hh = web.getHeight();
     if (w <= 0 || hh <= 0) { f.fatto(null); return; }
     Bitmap b = Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888);
+    final Rect salta = dito.getVisibility() != View.VISIBLE ? new Rect()   // l'improntina davanti non deve far sembrare buona una foto tutta grigia
+      : new Rect((int) ditoX - dp(28), (int) ditoY - dp(34), (int) ditoX + dp(28), (int) ditoY + dp(34));
     if (Build.VERSION.SDK_INT >= 26) {
       int[] p = new int[2];
       web.getLocationInWindow(p);
       try {
         PixelCopy.request(getWindow(), new Rect(p[0], p[1], p[0] + w, p[1] + hh), b, res -> {
           // 12/12/2026: a schermo spento PixelCopy riesce ma da un'immagine tutta grigia: allora si prova col disegno della WebView.
-          if (res == PixelCopy.SUCCESS && !uniforme(b)) f.fatto(jpeg(b)); else f.fatto(disegna(Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888)));
+          if (res == PixelCopy.SUCCESS && !uniforme(b, salta)) f.fatto(jpeg(b)); else f.fatto(disegna(Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888)));
         }, h);
         return;
       } catch (Exception e) { /* si prova col disegno */ }
@@ -954,10 +978,15 @@ public class BrowserActivity extends Activity {
     f.fatto(disegna(b));
   }
   // Immagine di un solo colore (controllo su una griglia 12x12): foto non riuscita.
-  static boolean uniforme(Bitmap b) {
+  static boolean uniforme(Bitmap b, Rect salta) {
     try {
-      int w = b.getWidth(), hh = b.getHeight(), c0 = b.getPixel(w / 2, hh / 2);
-      for (int i = 1; i < 12; i++) for (int j = 1; j < 12; j++) if (b.getPixel(w * i / 12, hh * j / 12) != c0) return false;
+      int w = b.getWidth(), hh = b.getHeight(), c0 = 0;
+      boolean primo = true;
+      for (int i = 1; i < 12; i++) for (int j = 1; j < 12; j++) {
+        if (salta.contains(w * i / 12, hh * j / 12)) continue;
+        int c = b.getPixel(w * i / 12, hh * j / 12);
+        if (primo) { c0 = c; primo = false; } else if (c != c0) return false;
+      }
       return true;
     } catch (Exception e) { return false; }
   }
@@ -970,6 +999,7 @@ public class BrowserActivity extends Activity {
     } catch (Exception e) { return null; }
   }
   String jpeg(Bitmap b) {
+    segnaTocco(b);
     float k = Math.min(1f, 1080f / Math.max(b.getWidth(), b.getHeight()));
     Bitmap x = k < 1f ? Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * k), Math.round(b.getHeight() * k), true) : b;
     ByteArrayOutputStream o = new ByteArrayOutputStream();

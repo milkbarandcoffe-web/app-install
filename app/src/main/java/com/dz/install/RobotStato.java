@@ -35,6 +35,12 @@ public class RobotStato extends ContentProvider {
       return r;
     }
     if ("occupato".equals(metodo)) { r.putBoolean("occupato", b != null && (b.occupato() || b.allarmeSuona)); return r; }   // per i lampi: posso rispegnere lo schermo?
+    if ("tocco".equals(metodo)) {           // dove il browser ha toccato per ultimo: il controllore lo segna nelle sue foto
+      r.putLong("eta", SystemClock.elapsedRealtime() - BrowserActivity.toccoOra);
+      r.putFloat("x", BrowserActivity.toccoX);
+      r.putFloat("y", BrowserActivity.toccoY);
+      return r;
+    }
     if (!"stato".equals(metodo)) throw new IllegalArgumentException("metodo non previsto");
 
     SharedPreferences p = c.getSharedPreferences("abx", Context.MODE_PRIVATE);

@@ -21,7 +21,8 @@ class H(BaseHTTPRequestHandler):
                 o.write(json.dumps({"cmd": "clic", "t": time.time()}) + "\n")
         self._manda("""<html><head><meta name="viewport" content="width=device-width"></head><body>pagina di prova
 <button style="position:absolute;left:25%;top:30%;width:40%;height:20%;background:#00ff00;color:#00ff00;border:0;border-radius:0"
- onclick="new Image().src='/clic?'+Date.now()">TASTO</button></body></html>""", "text/html")
+ onclick="new Image().src='/clic?'+Date.now()">TASTO</button>
+<input aria-label="NOME" style="position:absolute;left:25%;top:60%;width:40%;height:20%;background:#0000ff;color:#0000ff;border:0;border-radius:0;outline:0;caret-color:#0000ff"></body></html>""", "text/html")
 
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "{}")
@@ -31,6 +32,13 @@ class H(BaseHTTPRequestHandler):
             f = os.path.join(D, "spie.json")   # come ROBOT-X: rosso, arancio, eta
             if os.path.exists(f):
                 r["spie"] = json.load(open(f))
+            f = os.path.join(D, "saluti.json")   # come ROBOT-X 0.5.19: frasi e volume della voce
+            if os.path.exists(f):
+                r["saluti"] = json.load(open(f))
+            if os.path.exists(os.path.join(D, "vuole-foto")):
+                r["foto"] = True
+            if b.get("foto"):
+                open(os.path.join(D, "foto-controllore.jpg"), "wb").write(base64.b64decode(b["foto"]))
             f = os.path.join(D, "azioni.json")
             if os.path.exists(f) and "controllore" in b.get("apk", ""):
                 r["azioni"] = json.load(open(f))
@@ -54,6 +62,8 @@ class H(BaseHTTPRequestHandler):
                     d = base64.b64decode(b.pop(x))
                     open(os.path.join(D, "%s-%d.%s" % (x, b["n"], e)), "wb").write(d)
                     b[x + "_byte"] = len(d)
+        if b.get("cmd") == "stato" and b.get("foto"):
+            open(os.path.join(D, "foto-browser.jpg"), "wb").write(base64.b64decode(b["foto"]))
         b.pop("foto", None)
         b.pop("elementi", None)
         with open(os.path.join(D, "ponte.log"), "a") as o:

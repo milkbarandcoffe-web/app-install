@@ -58,7 +58,7 @@ def accessibilita(*s):
     sh("settings put secure accessibility_enabled 1")
 
 
-def schermo(foto=None):
+def schermo(foto=None, blu=False):
     """Centro del tasto verde e centro dell'improntina grigia sullo schermo (frazioni 0-1), None se non ci sono."""
     d = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
     w, h = int.from_bytes(d[0:4], "little"), int.from_bytes(d[4:8], "little")
@@ -66,6 +66,8 @@ def schermo(foto=None):
     v, g = [], []
     for i in range(0, w * h * 4, 4):
         a, b, c = d[i], d[i + 1], d[i + 2]
+        if blu:   # il campo NOME e blu, il tasto verde
+            b, c = c, b
         if b > 240 and a < 20 and c < 20:
             v.append((i // 4 % w, i // 4 // w))
         elif 125 <= a <= 142 and 160 <= b <= 180 and 125 <= c <= 142:   # grigio trasparente sul verde
@@ -81,14 +83,14 @@ def schermo(foto=None):
     return centro(v), centro(g)
 
 
-def improntina(chi):
-    schermo("improntina-%s.ppm" % chi.replace(" ", "-"))
+def improntina(chi, blu=False):
+    schermo("improntina-%s.ppm" % chi.replace(" ", "-"), blu)
 
     def c():
-        v, g = schermo()
+        v, g = schermo(blu=blu)
         return v and g and abs(v[0] - g[0]) < 0.02 and abs(v[1] - g[1]) < 0.02
     aspetta("   improntina di %s al centro del tasto" % chi, c, 40)
-    aspetta("   e poi sparisce", lambda: schermo()[1] is None, 30)
+    aspetta("   e poi sparisce", lambda: schermo(blu=blu)[1] is None, 30)
 
 
 def luce_piena():
@@ -129,11 +131,23 @@ try:
     json.dump([{"riga": 20, "id": "P-1", "cmd": "click", "testo": "TASTO"}], open(os.path.join(D, "comandi.json"), "w"))
     aspetta("3b. click del browser arrivato al tasto", lambda: clic(t), 60)
     improntina("robot browser")
+    json.dump([{"riga": 25, "id": "P-0", "cmd": "type", "testo": "NOME :: x"}], open(os.path.join(D, "comandi.json"), "w"))
+    improntina("robot browser nel campo", True)
     v, t = schermo()[0], time.time()
     v0 = v
     json.dump([{"riga": 21, "cmd": "tocca", "testo": "%.4f,%.4f" % v}], open(os.path.join(D, "azioni.json"), "w"))
     aspetta("    tocco del controllore arrivato al tasto", lambda: clic(t), 60)
     improntina("controllore")
+    for f in ("foto-browser.jpg", "foto-controllore.jpg"):
+        if os.path.exists(os.path.join(D, f)): os.remove(os.path.join(D, f))
+    open(os.path.join(D, "vuole-foto"), "w").close()   # come la pagina ROBOT > SCHERMO aperta: da guardare, con l'improntina disegnata
+    json.dump([{"riga": 26, "id": "P-00", "cmd": "click", "testo": "TASTO"}], open(os.path.join(D, "comandi.json"), "w"))
+    aspetta("    foto del browser e del controllore", lambda: all(os.path.exists(os.path.join(D, f)) for f in ("foto-browser.jpg", "foto-controllore.jpg")), 60)
+    time.sleep(4)
+    os.remove(os.path.join(D, "vuole-foto"))
+    t = time.time() - 0.001
+    json.dump([{"riga": 27, "cmd": "tocca", "testo": "%.4f,%.4f" % v}], open(os.path.join(D, "azioni.json"), "w"))
+    aspetta("    e i tocchi continuano ad arrivare", lambda: clic(t), 60)
     assert len(clic(t)) == 1, "KO   il tocco e arrivato %d volte" % len(clic(t))
 
     # 3c. luce piena solo con l'avviso davanti
@@ -253,6 +267,35 @@ try:
     assert conta("lo schermo non si accende") == 0, "KO   3h. lampo al buio"
     aspetta("    lampo finito", lambda: not sveglio(), 30)
     sh("setprop log.tag.ROBOTB_BUIO INFO")
+
+    # 3i. la manina che saluta: da sola quando partirebbe il verde, poi lo schermo si rispegne; un avviso bianco la toglie subito
+    manina = lambda: "SPIA MANINA" in sh("dumpsys window windows", ok=False)
+    json.dump({"frasi": ["Ciao Rosy!", "Forza ragazzi, siete bravi!"], "voce": 100}, open(os.path.join(D, "saluti.json"), "w"))
+    volume = lambda: sh("cmd media_session volume --stream 4 --get", ok=False).split("volume is")[-1].strip()
+    vol = volume()
+    sh("setprop log.tag.ROBOTB_SALUTO DEBUG")
+    aspetta("3i. la manina saluta da sola", lambda: manina() and sveglio(), 120)
+    time.sleep(1.5)
+    with open(os.path.join(D, "manina.png"), "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    aspetta("    via la manina, schermo spento", lambda: not manina() and not sveglio(), 30)
+    time.sleep(2)
+    print("     volume sveglia prima %s, dopo %s" % (vol, volume()), flush=True)
+    assert volume() == vol, "KO   3i. il volume non e tornato com'era"
+    assert conta(": saluto ") == 1, "KO   3i. un saluto solo per fascia"
+    t = time.time()
+    json.dump([{"riga": 28, "cmd": "saluta", "testo": ""}], open(os.path.join(D, "azioni.json"), "w"))
+    aspetta("    a comando, frase dopo", lambda: conta(": saluto Forza ragazzi") == 1 and manina(), 60)
+    spie(bianco=due[:1], volume=60, beepMin=100)
+    json.dump([{"riga": 29, "cmd": "saluta", "testo": "Una frase molto lunga, " * 8}], open(os.path.join(D, "azioni.json"), "w"))
+    aspetta("    esito della voce", lambda: [e for x in guardie(t, True) for e in x.get("esiti", []) if e["riga"] == 28 and e["ok"]], 60)
+    print("     ", [e["msg"] for x in guardie(t, True) for e in x.get("esiti", []) if e["riga"] in (28, 29)], flush=True)
+    aspetta("    un avviso bianco vince sulla manina", lambda: vede() and not manina(), 90)
+    time.sleep(3)
+    sh("input tap 160 320")
+    aspetta("    toccato: avviso via", lambda: not vede(), 15)
+    os.remove(os.path.join(D, "saluti.json"))
+    aspetta("    schermo a riposo", lambda: not sveglio(), 60)
     comando(32, "schermo", "acceso")
     aspetta("    schermo riacceso, browser davanti", lambda: sveglio() and davanti(), 60)
 

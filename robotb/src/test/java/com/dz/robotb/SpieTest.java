@@ -25,6 +25,20 @@ public class SpieTest {
     assertEquals("robot in pausa", Colore.NIENTE, c(true, 0, 1000, MIN, "", "", true));
   }
 
+  @Test public void salutiPochiEDiGiorno() {
+    for (long g = 20000; g < 20400; g++) {
+      java.util.Set<Integer> visti = new java.util.TreeSet<>();
+      for (int m = 0; m < 1440; m++) {
+        int f = Spie.fascia(g, m);
+        if (f < 0) continue;
+        visti.add(f);
+        org.junit.Assert.assertTrue("orario " + m, m >= 9 * 60 && m < 18 * 60);
+      }
+      assertEquals("quattro al giorno", Spie.FASCE.length, visti.size());
+    }
+    org.junit.Assert.assertNotEquals("minuto diverso ogni giorno", Spie.inizio(20000, 0), Spie.inizio(20001, 0));
+  }
+
   @Test public void vinceIlPiuGrave() {
     assertEquals(Colore.ARANCIO, c(true, 0, 1000, MIN, "", "Rossi", true));
     assertEquals(Colore.ROSSO, c(true, 0, 1000, MIN, "ordine non entrato", "Rossi", true));
