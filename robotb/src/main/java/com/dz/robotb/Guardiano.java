@@ -515,9 +515,10 @@ public class Guardiano extends AccessibilityService {
   // SALUTI_VOCE: 0 = zitta), senza APK nuovo.
   static long durata(String frase) { return Math.max(6000, 4000 + frase.length() * 90L); }   // il tempo di dirla (circa 15 lettere al secondo)
   volatile JSONArray salutiFrasi = new JSONArray();
-  volatile int salutiVoce = 0;
+  volatile int salutiVoce = 0, salutiForza = 0;   // volume 0-100; forza = decibel in piu dati alla sola voce
   boolean saluto = false, salutoDaSpento = false;
   android.speech.tts.TextToSpeech voce;
+  android.media.audiofx.LoudnessEnhancer spinta;
   int volumePrima = -1, volumeMio = -1;
   final Runnable fineSaluto = () -> { if (!saluto) return; if (salutoDaSpento) fineLampo(); else togliVelo(); };
 
@@ -575,9 +576,19 @@ public class Guardiano extends AccessibilityService {
         volumeMio = am.getStreamVolume(s);
         v.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM)
           .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
-        int r = v.speak(testo, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "saluto");
+        Bundle p = new Bundle();
+        String piu = "";
+        if (salutiForza > 0) try {   // piu forte del massimo del telefono; se non si puo, si parla lo stesso
+          int sessione = am.generateAudioSessionId();
+          spinta = new android.media.audiofx.LoudnessEnhancer(sessione);
+          spinta.setTargetGain(salutiForza * 100);
+          spinta.setEnabled(true);
+          p.putInt(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_SESSION_ID, sessione);
+          piu = " (+" + salutiForza + " dB)";
+        } catch (Exception e) { Log.w(TAG, "spinta: " + e); piu = " (senza spinta: " + e.getMessage() + ")"; }
+        int r = v.speak(testo, android.speech.tts.TextToSpeech.QUEUE_FLUSH, p, "saluto");
         Log.i(TAG, "voce " + r);
-        fineVoce(a, r == android.speech.tts.TextToSpeech.SUCCESS ? "manina con la voce" : "manina, la voce ha dato errore");
+        fineVoce(a, r == android.speech.tts.TextToSpeech.SUCCESS ? "manina con la voce" + piu : "manina, la voce ha dato errore");
         h.postDelayed(() -> { if (v == voce) zittoVoce(); }, 20000);   // di solito tace prima, quando si toglie la manina
       }));
     } catch (Exception e) { Log.w(TAG, "voce: " + e); fineVoce(a, "manina senza voce: " + e.getMessage()); }
@@ -586,6 +597,8 @@ public class Guardiano extends AccessibilityService {
   void zittoVoce() {
     if (voce != null) try { voce.stop(); voce.shutdown(); } catch (Exception e) { }
     voce = null;
+    if (spinta != null) try { spinta.release(); } catch (Exception e) { }
+    spinta = null;
     if (volumePrima < 0) return;
     try {   // se intanto un allarme o un beep ha cambiato il volume, si lascia il suo
       android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
@@ -735,6 +748,7 @@ public class Guardiano extends AccessibilityService {
     JSONArray frasi = sal == null ? null : sal.optJSONArray("frasi");
     salutiFrasi = frasi == null ? new JSONArray() : frasi;
     salutiVoce = sal == null ? 0 : Math.max(0, Math.min(100, sal.optInt("voce", 0)));
+    salutiForza = sal == null ? 0 : Math.max(0, Math.min(30, sal.optInt("forza", 0)));
     JSONObject dove = r.optJSONObject("rete");
     if (dove != null) {   // ponte vecchio senza "rete": il diario resta qui e si rimanda
       if (!mioDiario.isEmpty()) { diario.mandate(mioDiario); prefs.edit().putString("diario", diario.testo()).apply(); }
