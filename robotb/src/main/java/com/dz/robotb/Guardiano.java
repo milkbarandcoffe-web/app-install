@@ -336,6 +336,12 @@ public class Guardiano extends AccessibilityService {
   // (webcam, qualcuno che usa il telefono). ORDINI-X dice rosso e arancio (ROBOT-X, risposta di "guardia"); il resto lo sa il telefono.
   volatile String spiaRosso = "", zitte = "";            // zitte = chiavi degli arancioni gia toccati, "|k1|k2|"
   volatile JSONArray spiaArancio = new JSONArray();      // [{k: chiave, t: nome dell'ordine}]
+  volatile JSONArray spiaBianco = new JSONArray();       // [{k: chiave, t: scritta}]: vaschette chantilly chieste dai clienti
+  volatile int volumeBeep = 60;                          // 0-100, dal foglio del robot (BEEP_VOLUME)
+  volatile long azioneUsata = -10 * 60000L;              // elapsedRealtime: ultimo comando da fuori (non le foto, che l'avviso devono vederlo)
+  String biancoSu = "";                                  // chiave dell'avviso bianco davanti adesso, "" = nessuno
+  boolean eraSpento = false;                             // lo schermo era spento prima dell'avviso: dopo il tocco si rispegne
+  long ultimoBeep = -10 * 60000L;
   volatile long spiaOrdini = 0;                          // elapsedRealtime del controllo ordini, 0 = mai arrivato
   long ultimoLampo = 0, acceso0 = SystemClock.elapsedRealtime();
   android.widget.TextView velo;
@@ -347,10 +353,14 @@ public class Guardiano extends AccessibilityService {
     spiaRosso = x.optString("rosso");
     JSONArray l = x.optJSONArray("arancio");
     spiaArancio = l == null ? new JSONArray() : l;
+    JSONArray bi = x.optJSONArray("bianco");
+    spiaBianco = bi == null ? new JSONArray() : bi;
+    volumeBeep = Math.max(0, Math.min(100, x.optInt("volume", 60)));
     long eta = x.optLong("eta", -1);
     spiaOrdini = eta < 0 ? 0 : SystemClock.elapsedRealtime() - eta;
     StringBuilder b = new StringBuilder("|");            // si ricordano solo i toccati ancora in elenco
-    for (int i = 0; i < spiaArancio.length(); i++) { String k = spiaArancio.optJSONObject(i).optString("k"); if (zitte.contains("|" + k + "|")) b.append(k).append('|'); }
+    for (JSONArray a : new JSONArray[] { spiaArancio, spiaBianco })
+      for (int i = 0; i < a.length(); i++) { String k = a.optJSONObject(i).optString("k"); if (zitte.contains("|" + k + "|")) b.append(k).append('|'); }
     if (!b.toString().equals(zitte)) { zitte = b.toString(); prefs.edit().putString("spieZitte", zitte).apply(); }
   }
   String arancio() {
@@ -360,13 +370,77 @@ public class Guardiano extends AccessibilityService {
     return b.toString();
   }
   void zittisci() {
-    StringBuilder b = new StringBuilder("|");
     JSONArray l = spiaArancio;
-    for (int i = 0; i < l.length(); i++) b.append(l.optJSONObject(i).optString("k")).append('|');
-    zitte = b.toString();
-    prefs.edit().putString("spieZitte", zitte).apply();
+    for (int i = 0; i < l.length(); i++) zitta(l.optJSONObject(i).optString("k"));
     Log.i(TAG, "arancione toccato");
   }
+  void zitta(String k) {
+    if (zitte.contains("|" + k + "|")) return;
+    zitte = (zitte.isEmpty() ? "|" : zitte) + k + "|";
+    prefs.edit().putString("spieZitte", zitte).apply();
+  }
+
+  // ---------- avviso bianco (23/12/2026, Daniel): un cliente ha chiesto la vaschetta di chantilly ----------
+  // Schermo acceso e bianco con la scritta, due beep leggeri ogni 30 s, finche qualcuno lo tocca; poi il prossimo, o tutto a riposo.
+  // Mentre il browser lavora (o arrivano comandi da fuori) la scritta si toglie e torna dopo; i beep continuano.
+  static final long BEEP_OGNI_MS = 30000;
+  JSONObject bianco() {
+    JSONArray l = spiaBianco;
+    for (int i = 0; i < l.length(); i++) { JSONObject o = l.optJSONObject(i); if (o != null && !zitte.contains("|" + o.optString("k") + "|")) return o; }
+    return null;
+  }
+  // true = c'e un avviso bianco aperto: niente lampi
+  boolean giroBianco() {
+    JSONObject o = robot ? bianco() : null;
+    if (o == null) { if (!biancoSu.isEmpty()) chiudiBianco(); return false; }
+    long ora = SystemClock.elapsedRealtime();
+    if (ora - ultimoBeep >= BEEP_OGNI_MS - 2500) { ultimoBeep = ora; beep(); }
+    if (lampo) return true;                              // finisce il lampo, poi tocca a questo
+    Sorveglia.Segni s = segni;
+    if (s.lavora || s.aggiorna || ora - azioneUsata < 15000) { if (!biancoSu.isEmpty()) togliVelo(); return true; }
+    String k = o.optString("k");
+    if (k.equals(biancoSu) && velo != null) { if (!schermoAcceso()) tieniAcceso(); return true; }
+    boolean spento = !schermoAcceso();
+    mostraVelo(Spie.Colore.BIANCO, o.optString("t") + "\n\nTocca = letto");
+    velo.setOnClickListener(x -> {
+      zitta(k);
+      nota = "letto " + o.optString("t").replaceAll("\\s+", " ") + " " + new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ITALY).format(new java.util.Date());
+      Log.i(TAG, "bianco toccato " + k);
+      if (bianco() == null) chiudiBianco(); else { togliVelo(); ultimoBeep = 0; h.postDelayed(this::giroBianco, 800); }
+    });
+    biancoSu = k;
+    if (spento) eraSpento = true;
+    tieniAcceso();
+    Log.i(TAG, "bianco mostrato " + k);
+    return true;
+  }
+  void tieniAcceso() {
+    if (lampoWl != null && lampoWl.isHeld()) lampoWl.release();
+    lampoWl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "robotb:bianco");
+    lampoWl.acquire();
+  }
+  // Tutto a riposo: se lo schermo era spento si rispegne come dopo un lampo (solo a browser libero).
+  void chiudiBianco() {
+    boolean spegni = eraSpento;
+    eraSpento = false;
+    if (velo == null || !spegni) { togliVelo(); return; }
+    biancoSu = "";
+    lampo = true;
+    fineLampo();
+  }
+  void beep() {
+    if (volumeBeep == 0) return;
+    try {
+      android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+      int a = android.media.AudioManager.STREAM_ALARM;   // il telefono e in muto per le notifiche: vale il volume della sveglia
+      am.setStreamVolume(a, Math.max(1, Math.round(am.getStreamMaxVolume(a) * volumeBeep / 100f)), 0);
+      android.media.ToneGenerator t = new android.media.ToneGenerator(a, android.media.ToneGenerator.MAX_VOLUME);
+      t.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 600);
+      h.postDelayed(t::release, 1200);
+      Log.i(TAG, "beep");
+    } catch (Exception e) { Log.w(TAG, "beep: " + e); }
+  }
+
   Spie.Colore coloreSpia() {
     long ora = SystemClock.elapsedRealtime();
     Sorveglia.Segni s = segni;
@@ -380,6 +454,7 @@ public class Guardiano extends AccessibilityService {
     @Override public void run() {
       h.postDelayed(this, 5000);
       try {
+        if (giroBianco()) return;
         if (velo != null || segni.lavora || Build.VERSION.SDK_INT < 28 || schermoAcceso()) return;
         Spie.Colore c = coloreSpia();
         long ora = SystemClock.elapsedRealtime();
@@ -419,8 +494,9 @@ public class Guardiano extends AccessibilityService {
     togliVelo();
     android.widget.TextView v = new android.widget.TextView(this);
     v.setBackgroundColor(c.tinta);
-    v.setTextColor(android.graphics.Color.WHITE);
+    v.setTextColor(c == Spie.Colore.BIANCO ? android.graphics.Color.BLACK : android.graphics.Color.WHITE);
     v.setTextSize(26);
+    if (c == Spie.Colore.BIANCO && Build.VERSION.SDK_INT >= 26) v.setAutoSizeTextTypeUniformWithConfiguration(18, 46, 1, android.util.TypedValue.COMPLEX_UNIT_SP);   // piu grande che ci sta
     v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
     v.setGravity(android.view.Gravity.CENTER);
     v.setPadding(40, 40, 40, 40);
@@ -438,6 +514,7 @@ public class Guardiano extends AccessibilityService {
   }
   void togliVelo() {
     lampo = false;
+    biancoSu = "";
     h.removeCallbacks(viaVelo);
     if (lampoWl != null && lampoWl.isHeld()) lampoWl.release();
     if (velo == null) return;
@@ -453,7 +530,7 @@ public class Guardiano extends AccessibilityService {
         Bundle b = chiama(BROWSER + ".robot", "occupato", null);
         if (b == null || b.getBoolean("occupato", true)) return;
         h.post(() -> {
-          if (velo != null || !schermoAcceso() || SystemClock.elapsedRealtime() - schermoUsato < 15000 || coloreSpia() != Spie.Colore.ARANCIO) return;
+          if (velo != null || !schermoAcceso() || SystemClock.elapsedRealtime() - schermoUsato < 15000 || coloreSpia() != Spie.Colore.ARANCIO || bianco() != null) return;
           mostraVelo(Spie.Colore.ARANCIO, "MANCA LA FOTO\n\n" + arancio() + "\n\nTocca per far smettere");
           h.postDelayed(viaVelo, 60000);
         });
@@ -537,9 +614,15 @@ public class Guardiano extends AccessibilityService {
     JSONArray a = r.optJSONArray("azioni");
     boolean ce = a != null && a.length() > 0, vuoleFoto = r.optBoolean("foto", false);
     if (ce || vuoleFoto) schermoUsato = ponteOk;
+    if (ce) azioneUsata = ponteOk;
+    // 23/12/2026, prova simulata: tolto un avviso, Android ci mette un attimo ad accorgersene e il tocco partito subito si perdeva.
     h.post(() -> {
-      for (int i = 0; a != null && i < a.length(); i++) esegui(a.optJSONObject(i));
-      if (vuoleFoto) foto();
+      boolean avviso = ce && velo != null;
+      if (avviso) togliVelo();
+      h.postDelayed(() -> {
+        for (int i = 0; a != null && i < a.length(); i++) esegui(a.optJSONObject(i));
+        if (vuoleFoto) foto();
+      }, avviso ? 500 : 0);
     });
     return ce || vuoleFoto;
   }
