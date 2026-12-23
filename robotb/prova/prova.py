@@ -209,7 +209,9 @@ try:
     json.dump({"ip": "192.0.2.9", "wifi": "AndroidWifi", "torna": True}, open(os.path.join(D, "rete.json"), "w"))
     aspetta("3e. ponte nuovo: rete riferita", lambda: any(x.get("rete", {}).get("stato") == "A" for x in guardie(t, True)), 90)
     aspetta("    diario consegnato, non si rimanda", lambda: guardie(t, True) and "diario" not in guardie(t, True)[-1], 60)
-    aspetta("    Wi-Fi della stampante trovata e toccata", lambda: any("AndroidWifi toccata" in x.get("agg", "") for x in guardie(t, True)), 150)
+    aspetta("    Impostazioni aperte", lambda: "com.android.settings" in sh("dumpsys activity activities | grep -E 'ResumedActivity'", ok=False), 90)
+    # Qui Android 14 non fa leggere la pagina Wi-Fi al controllore: deve rinunciare senza toccare niente. Il tocco vero si prova sul telefono robot.
+    aspetta("    Wi-Fi toccata, oppure rinuncia pulita", lambda: any("AndroidWifi toccata," in x.get("agg", "") or "AndroidWifi non trovata" in x.get("agg", "") for x in guardie(t, True)), 150)
     json.dump({"ip": "192.0.2.9", "wifi": "AndroidWifi", "torna": False}, open(os.path.join(D, "rete.json"), "w"))
     aspetta("    browser di nuovo davanti", davanti, 60)
     time.sleep(40)

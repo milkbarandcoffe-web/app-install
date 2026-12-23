@@ -255,14 +255,36 @@ public class Guardiano extends AccessibilityService {
       return;
     }
     if (!trovata && BuildConfig.DEBUG) Log.w(TAG, "si vede: " + vista());
+    boolean aPosto = !trovata && "SM-A137F".equals(Build.MODEL) && nascoste() && toccaPrimaRete();
     h.postDelayed(() -> {
       if (robot) apriBrowser();
       boolean ok = Ritorno.stato(mioIp(), stampanteIp) == 'S';
-      nota = (ok ? "tornato sulla Wi-Fi " + wifi : "Wi-Fi " + wifi + (trovata ? " toccata, non ancora collegata" : " non trovata")) + " "
+      nota = (ok ? "tornato sulla Wi-Fi " + wifi : "Wi-Fi " + wifi + (trovata ? " toccata, non ancora collegata" : aPosto ? " toccata a posizione, non ancora collegata" : " non trovata")) + " "
         + new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ITALY).format(new java.util.Date());
       Log.i(TAG, nota);
       girosubito();
-    }, trovata ? 10000 : 500);
+    }, trovata || aPosto ? 10000 : 500);
+  }
+  // Android puo non far leggere la pagina Wi-Fi ai servizi di accessibilita (visto sul telefono simulato con Android 14: finestra davanti,
+  // contenuto vuoto). Allora si tocca la prima rete disponibile: sul Samsung A13 le reti salvate stanno in cima (visto 23/12/2026) e salvate
+  // sono solo quella della stampante e la riserva. Se e un'altra chiede la password: il browser torna davanti e non succede niente.
+  // SOLO su quel modello: altrove nello stesso punto puo esserci l'interruttore del Wi-Fi (successo sul telefono simulato: rimasto senza rete).
+  static final float RETE_X = 0.40f, RETE_Y = 0.494f;
+  boolean nascoste() {
+    try {
+      for (android.view.accessibility.AccessibilityWindowInfo w : getWindows())
+        if (w.isActive() && w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) return w.getRoot() == null;
+    } catch (Exception e) { Log.w(TAG, "finestre: " + e); }
+    return false;
+  }
+  boolean toccaPrimaRete() {
+    DisplayMetrics m = schermo();
+    float x = RETE_X * m.widthPixels, y = RETE_Y * m.heightPixels;
+    Path p = new Path();
+    p.moveTo(x, y);
+    return dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, 80)).build(), new GestureResultCallback() {
+      @Override public void onCompleted(GestureDescription d) { improntina(x, y); }
+    }, h);
   }
   List<AccessibilityNodeInfo> impostazioni() {
     List<AccessibilityNodeInfo> l = new java.util.ArrayList<>();
@@ -279,7 +301,7 @@ public class Guardiano extends AccessibilityService {
     try {
       for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
         AccessibilityNodeInfo r = w.getRoot();
-        b.append('[').append(r == null ? "senza contenuto" : r.getPackageName()).append("] ");
+        b.append('[').append(w.getTitle()).append(", tipo ").append(w.getType()).append(w.isActive() ? ", attiva" : "").append(", ").append(r == null ? "senza contenuto" : r.getPackageName()).append("] ");
         if (r != null) testi(r, b, 0);
       }
     } catch (Exception e) { b.append(e); }
