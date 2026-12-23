@@ -339,7 +339,7 @@ public class BrowserActivity extends Activity {
   void schermo() {
     svegliaAccendi();
     boolean on = robot() && prefs.getBoolean("schermo", true);
-    if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    if (on || avvisoFoto) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     luce();
     if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on); }
@@ -361,6 +361,7 @@ public class BrowserActivity extends Activity {
   // (solo se era partito perche il ponte non rispondeva).
   static final long ALLARME_SENZA_PONTE_MS = 10 * 60 * 1000L;
   long ultimoPonteOk = SystemClock.uptimeMillis();
+  boolean avvisoFoto = false;   // velo arancio davanti: schermo acceso finche qualcuno lo tocca (Daniel, 20/12/2026)
   boolean allarmeSuona = false, allarmeDaPonte = false, allarmeZittito = false;
   android.media.Ringtone suono;
   TextView velo;
@@ -378,6 +379,7 @@ public class BrowserActivity extends Activity {
     }
   }
   void allarme(boolean on, String perche, boolean aMano) {
+    avvisoFoto = false;
     if (on) {
       allarmeDaPonte = false;
       if (velo == null) {
@@ -420,14 +422,14 @@ public class BrowserActivity extends Activity {
         } catch (Exception e) { }
       }
       allarmeSuona = true;
-      luce();
+      schermo();
     } else {
       try { if (suono != null) suono.stop(); } catch (Exception e) { }
       suono = null;
       if (velo != null) { velo.clearAnimation(); velo.setVisibility(View.GONE); }
       allarmeSuona = false;
       allarmeDaPonte = false;
-      luce();
+      schermo();
     }
   }
   // 16/12/2026 (Daniel: "aggiungi anche suono allarme"): suono scelto dal tasto ⚙ (selettore suoni di Android), salvato in prefs.
@@ -1033,6 +1035,8 @@ public class BrowserActivity extends Activity {
           android.view.animation.AlphaAnimation lamp = new android.view.animation.AlphaAnimation(1f, 0.35f);
           lamp.setDuration(600); lamp.setRepeatMode(android.view.animation.Animation.REVERSE); lamp.setRepeatCount(android.view.animation.Animation.INFINITE);
           velo.startAnimation(lamp);
+          avvisoFoto = true;
+          schermo();
           fine(c, true, "avviso foto acceso");
         }
         else if (t.equals("auto-si") || t.equals("auto-no")) { prefs.edit().putBoolean("allarmeAuto", t.equals("auto-si")).apply(); fine(c, true, "allarme automatico " + (t.equals("auto-si") ? "acceso" : "spento")); }

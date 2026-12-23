@@ -142,6 +142,21 @@ try:
     json.dump([{"riga": 23, "id": "P-3", "cmd": "allarme", "testo": "spento"}], open(os.path.join(D, "comandi.json"), "w"))
     aspetta("    avviso spento: luce come prima", lambda: not luce_piena(), 60)
 
+    # 3f. senza "schermo sempre acceso" lo schermo si spegne da solo, ma non finche c'e l'avviso arancione
+    sveglio = lambda: "mWakefulness=Awake" in sh("dumpsys power", ok=False)
+    sh("locksettings set-disabled true", ok=False)
+    sh("svc power stayon false")
+    sh("settings put system screen_off_timeout 15000")
+    json.dump([{"riga": 24, "id": "P-4", "cmd": "schermo", "testo": "spento"}, {"riga": 25, "id": "P-5", "cmd": "allarme", "testo": "foto|PROVA"}], open(os.path.join(D, "comandi.json"), "w"))
+    aspetta("3f. avviso arancione di nuovo davanti", luce_piena, 60)
+    time.sleep(60)
+    assert sveglio() and luce_piena(), "KO   3f. schermo spento con l'avviso arancione davanti"
+    print("OK       dopo 60 s schermo ancora acceso", flush=True)
+    json.dump([{"riga": 26, "id": "P-6", "cmd": "allarme", "testo": "spento"}], open(os.path.join(D, "comandi.json"), "w"))
+    aspetta("    avviso spento: lo schermo si spegne", lambda: not sveglio(), 90)
+    json.dump([{"riga": 27, "id": "P-7", "cmd": "schermo", "testo": "acceso"}], open(os.path.join(D, "comandi.json"), "w"))
+    aspetta("    schermo riacceso, browser davanti", lambda: sveglio() and davanti(), 60)
+
     # 4. app chiusa di forza (come toglierla dai recenti)
     sh("am force-stop " + BR)
     aspetta("4. app chiusa: riaperta", davanti, 90)
