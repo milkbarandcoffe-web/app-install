@@ -58,7 +58,7 @@ def accessibilita(*s):
     sh("settings put secure accessibility_enabled 1")
 
 
-def schermo():
+def schermo(spiega=False):
     """Centro del tasto verde e centro dell'improntina grigia sullo schermo (frazioni 0-1), None se non ci sono."""
     d = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
     w, h = int.from_bytes(d[0:4], "little"), int.from_bytes(d[4:8], "little")
@@ -73,10 +73,17 @@ def schermo():
             elif 125 <= a <= 142 and 160 <= b <= 180 and 125 <= c <= 142:   # grigio trasparente sul verde
                 g.append((x, y))
     centro = lambda p: ((min(q[0] for q in p) + max(q[0] for q in p)) / 2 / w, (min(q[1] for q in p) + max(q[1] for q in p)) / 2 / h) if len(p) > 40 else None
+    if spiega:
+        from collections import Counter
+        x0, x1, y0, y1 = (min(q[0] for q in v), max(q[0] for q in v), min(q[1] for q in v), max(q[1] for q in v)) if v else (0, w - 1, 0, h - 1)
+        k = Counter(tuple(d[(y * w + x) * 4:(y * w + x) * 4 + 3]) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1))
+        print("     schermo %dx%d, tasto %s, colori %s" % (w, h, (x0, y0, x1, y1), k.most_common(8)), flush=True)
     return centro(v), centro(g)
 
 
 def improntina(chi):
+    schermo(True)
+
     def c():
         v, g = schermo()
         return v and g and abs(v[0] - g[0]) < 0.02 and abs(v[1] - g[1]) < 0.02
