@@ -244,7 +244,12 @@ public class Guardiano extends AccessibilityService {
   }
   void cercaRete(String wifi, int volta) {
     boolean trovata = premiRete(wifi);
-    if (!trovata && volta < 3 && scorriElenco()) { h.postDelayed(() -> cercaRete(wifi, volta + 1), 1500); return; }
+    if (!trovata && volta < 6) {   // l'elenco puo comparire tardi: prima si aspetta, poi si scorre
+      if (volta >= 2) for (AccessibilityNodeInfo r : impostazioni()) scorri(r, 0);
+      h.postDelayed(() -> cercaRete(wifi, volta + 1), 2000);
+      return;
+    }
+    if (!trovata && BuildConfig.DEBUG) Log.w(TAG, "si vede: " + vista());
     h.postDelayed(() -> {
       if (robot) apriBrowser();
       boolean ok = Ritorno.stato(mioIp(), stampanteIp) == 'S';
@@ -254,15 +259,36 @@ public class Guardiano extends AccessibilityService {
       girosubito();
     }, trovata ? 10000 : 500);
   }
-  AccessibilityNodeInfo impostazioni() {
-    AccessibilityNodeInfo r = getRootInActiveWindow();
-    return r != null && r.getPackageName() != null && r.getPackageName().toString().contains("settings") ? r : null;
+  List<AccessibilityNodeInfo> impostazioni() {
+    List<AccessibilityNodeInfo> l = new java.util.ArrayList<>();
+    try {
+      for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+        AccessibilityNodeInfo r = w.getRoot();
+        if (r != null && r.getPackageName() != null && r.getPackageName().toString().contains("settings")) l.add(r);
+      }
+    } catch (Exception e) { Log.w(TAG, "finestre: " + e); }
+    return l;
+  }
+  String vista() {
+    StringBuilder b = new StringBuilder();
+    try {
+      for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+        AccessibilityNodeInfo r = w.getRoot();
+        b.append('[').append(r == null ? "senza contenuto" : r.getPackageName()).append("] ");
+        if (r != null) testi(r, b, 0);
+      }
+    } catch (Exception e) { b.append(e); }
+    return b.length() > 1500 ? b.substring(0, 1500) : b.toString();
+  }
+  void testi(AccessibilityNodeInfo n, StringBuilder b, int fondo) {
+    if (n == null || fondo > 25) return;
+    if (n.getText() != null) b.append(n.getText()).append(" | ");
+    if (n.getContentDescription() != null) b.append('(').append(n.getContentDescription()).append(") ");
+    for (int i = 0; i < n.getChildCount(); i++) testi(n.getChild(i), b, fondo + 1);
   }
   // Il nome intero, o la descrizione che comincia col nome ("NOME, protetta, segnale forte").
   boolean premiRete(String wifi) {
-    AccessibilityNodeInfo r = impostazioni();
-    if (r == null) return false;
-    for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByText(wifi)) {
+    for (AccessibilityNodeInfo r : impostazioni()) for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByText(wifi)) {
       String t = n.getText() == null ? "" : n.getText().toString().trim(), d = n.getContentDescription() == null ? "" : n.getContentDescription().toString().trim();
       if (!t.equals(wifi) && !d.equals(wifi) && !d.startsWith(wifi + ",")) continue;
       AccessibilityNodeInfo c = n;
@@ -271,7 +297,6 @@ public class Guardiano extends AccessibilityService {
     }
     return false;
   }
-  boolean scorriElenco() { return scorri(impostazioni(), 0); }
   boolean scorri(AccessibilityNodeInfo n, int fondo) {
     if (n == null || fondo > 25) return false;
     if (n.isScrollable() && n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true;
