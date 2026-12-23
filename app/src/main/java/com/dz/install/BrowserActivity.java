@@ -177,7 +177,7 @@ public class BrowserActivity extends Activity {
         return !("http".equals(sc) || "https".equals(sc)); // altri schemi (intent:, tel:, ...) non si aprono
       }
       @Override
-      public void onPageStarted(WebView v, String u, Bitmap f) { carica = true; if (!indirizzo.hasFocus()) indirizzo.setText(u); }
+      public void onPageStarted(WebView v, String u, Bitmap f) { carica = true; caricaDal = 0; if (!indirizzo.hasFocus()) indirizzo.setText(u); }
       @Override
       public void onPageFinished(WebView v, String u) {
         carica = false;
@@ -543,7 +543,7 @@ public class BrowserActivity extends Activity {
   // Dal giro (ogni 500 ms), solo quando non ci sono comandi in corso. Robot sempre; telefono di Daniel (14/12, richiesta utente)
   // solo se ha scritto utente e password col tasto 🔑, anche con CONDIVIDI spento.
   void controllaRientro() {
-    if (!(robot() || Rientro.impostato(prefs)) || eseguo || corrente != null || !coda.isEmpty() || carica) return;
+    if (!(robot() || Rientro.impostato(prefs)) || eseguo || corrente != null || !coda.isEmpty() || caricaVera()) return;
     String u = web.getUrl();
     long ora = SystemClock.uptimeMillis();
     if (u == null || !Rientro.pagina(u)) {
@@ -799,11 +799,17 @@ public class BrowserActivity extends Activity {
       ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "dzinstall:controllore").acquire(ms);
     } catch (Exception e) { }
   }
-  boolean occupato() { return eseguo || corrente != null || !coda.isEmpty() || carica; }
+  // 23/12/2026 (Daniel: "e fermo e la luce non si spegne"): una pagina che non dice mai di aver finito non puo tenere acceso lo schermo
+  // per sempre, vale al massimo un minuto. caricaDal lo aggiorna il giro (0 = non carica, o pagina appena partita).
+  static final long CARICA_MAX = 60000;
+  long caricaDal = 0;
+  boolean caricaVera() { return carica && (caricaDal == 0 || SystemClock.uptimeMillis() - caricaDal < CARICA_MAX); }
+  boolean occupato() { return eseguo || corrente != null || !coda.isEmpty() || caricaVera(); }
   @SuppressWarnings("deprecation")
   void schermoLavoro() {
     if (!robot()) return;
     long ora = SystemClock.uptimeMillis();
+    if (!carica) caricaDal = 0; else if (caricaDal == 0) caricaDal = ora;
     PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
     if (occupato()) {
       lavoroFine = ora + 15000;
