@@ -268,9 +268,10 @@ try:
     aspetta("    telefono sulla sola Wi-Fi", lambda: "AndroidWifi" in sh("cmd wifi status", ok=False), 60)
     t = time.time()
     json.dump({"ip": "192.0.2.9", "wifi": "AndroidWifi", "torna": True}, open(os.path.join(D, "rete.json"), "w"))
-    aspetta("3e. ponte nuovo: rete riferita", lambda: any(x.get("rete", {}).get("stato") == "A" for x in guardie(t, True)), 90)
+    # la rete viaggia con la salute (ogni 60 s, a giri di 20): prima serve un giro per sapere l'indirizzo, quindi fino a circa 100 s
+    aspetta("3e. ponte nuovo: rete riferita", lambda: any(x.get("rete", {}).get("stato") == "A" for x in guardie(t, True)), 150)
     aspetta("    diario consegnato, non si rimanda", lambda: guardie(t, True) and "diario" not in guardie(t, True)[-1], 60)
-    aspetta("    Impostazioni aperte", lambda: "com.android.settings" in sh("dumpsys activity activities | grep -E 'ResumedActivity'", ok=False), 90)
+    aspetta("    Impostazioni aperte", lambda: "com.android.settings" in sh("dumpsys activity activities | grep -E 'ResumedActivity'", ok=False), 200)   # le prove si diradano (Ritorno.MINUTI): fino a 180 s
     # Qui Android 14 non fa leggere la pagina Wi-Fi al controllore: deve rinunciare senza toccare niente. Il tocco vero si prova sul telefono robot.
     aspetta("    Wi-Fi toccata, oppure rinuncia pulita", lambda: any("AndroidWifi toccata," in x.get("agg", "") or "AndroidWifi non trovata" in x.get("agg", "") for x in guardie(t, True)), 150)
     json.dump({"ip": "192.0.2.9", "wifi": "AndroidWifi", "torna": False}, open(os.path.join(D, "rete.json"), "w"))
