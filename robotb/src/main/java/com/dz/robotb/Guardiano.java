@@ -615,9 +615,14 @@ public class Guardiano extends AccessibilityService {
     boolean ce = a != null && a.length() > 0, vuoleFoto = r.optBoolean("foto", false);
     if (ce || vuoleFoto) schermoUsato = ponteOk;
     if (ce) azioneUsata = ponteOk;
+    // 23/12/2026, prova simulata: tolto un avviso, Android ci mette un attimo ad accorgersene e il tocco partito subito si perdeva.
     h.post(() -> {
-      for (int i = 0; a != null && i < a.length(); i++) esegui(a.optJSONObject(i));
-      if (vuoleFoto) foto();
+      boolean avviso = ce && velo != null;
+      if (avviso) togliVelo();
+      h.postDelayed(() -> {
+        for (int i = 0; a != null && i < a.length(); i++) esegui(a.optJSONObject(i));
+        if (vuoleFoto) foto();
+      }, avviso ? 500 : 0);
     });
     return ce || vuoleFoto;
   }
