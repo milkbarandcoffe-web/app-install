@@ -517,6 +517,8 @@ public class Guardiano extends AccessibilityService {
   volatile JSONArray salutiFrasi = new JSONArray();
   volatile int salutiVoce = 0, salutiForza = 0, salutiTono = 100, salutiVelocita = 100;   // volume 0-100; decibel in piu dati alla sola voce; tono e velocita: 100 = normale
   boolean saluto = false, salutoDaSpento = false;
+  String fraseDetta = "", voceMsg = "";   // voceMsg = esito in attesa che la voce finisca
+  JSONObject voceDa;
   android.speech.tts.TextToSpeech voce;
   android.media.audiofx.LoudnessEnhancer spinta;
   int volumePrima = -1, volumeMio = -1;
@@ -545,7 +547,8 @@ public class Guardiano extends AccessibilityService {
   void saluta(String frase, JSONObject a) {
     if (frase.isEmpty() || !bianchi().isEmpty()) { if (a != null) esito(a, false, frase.isEmpty() ? "nessuna frase in SALUTI" : "c'e un avviso aperto"); return; }
     boolean spento = !schermoAcceso();
-    mostraVelo(Spie.Colore.MANINA, frase);
+    mostraVelo(Spie.Colore.MANINA, "");
+    fraseDetta = frase;
     lampo = saluto = true;
     salutoDaSpento = spento;
     lampoWl = accendi(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "robotb:saluto", durata(frase) + 8000);
@@ -588,15 +591,29 @@ public class Guardiano extends AccessibilityService {
           p.putInt(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_SESSION_ID, sessione);
           piu = " (+" + salutiForza + " dB)";
         } catch (Exception e) { Log.w(TAG, "spinta: " + e); piu = " (senza spinta: " + e.getMessage() + ")"; }
+        v.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {   // l'esito dice se e uscita davvero tutta
+          volatile long da = 0;
+          @Override public void onStart(String id) { da = SystemClock.uptimeMillis(); }
+          @Override public void onDone(String id) { long ms = SystemClock.uptimeMillis() - da; detta(", detta in " + ms / 1000 + "," + ms % 1000 / 100 + " s"); }
+          @Override public void onError(String id) { detta(", ma si e fermata con un errore"); }
+          void detta(String come) { h.post(() -> { if (v == voce && !voceMsg.isEmpty()) { String m = voceMsg + come; voceMsg = ""; fineVoce(voceDa, m); } }); }
+        });
         int r = v.speak(testo, android.speech.tts.TextToSpeech.QUEUE_FLUSH, p, "saluto");
         Log.i(TAG, "voce " + r);
-        fineVoce(a, r == android.speech.tts.TextToSpeech.SUCCESS ? "manina con la voce" + piu : "manina, la voce ha dato errore");
+        if (r != android.speech.tts.TextToSpeech.SUCCESS) { fineVoce(a, "manina, la voce ha dato errore"); return; }
+        voceMsg = "manina con la voce" + piu + ", volume " + volumeMio + " su " + am.getStreamMaxVolume(s);
+        voceDa = a;
         h.postDelayed(() -> { if (v == voce) zittoVoce(); }, 20000);   // di solito tace prima, quando si toglie la manina
       }));
     } catch (Exception e) { Log.w(TAG, "voce: " + e); fineVoce(a, "manina senza voce: " + e.getMessage()); }
   }
-  void fineVoce(JSONObject a, String msg) { Log.i(TAG, msg); if (a != null) esito(a, true, msg); }
+  void fineVoce(JSONObject a, String msg) {
+    Log.i(TAG, msg);
+    if (saluto && !msg.startsWith("manina con la voce") && velo instanceof android.widget.TextView) ((android.widget.TextView) velo).setText(fraseDetta);   // senza voce si legge
+    if (a != null) esito(a, true, msg);
+  }
   void zittoVoce() {
+    if (!voceMsg.isEmpty()) { String m = voceMsg + ", interrotta prima della fine"; voceMsg = ""; fineVoce(voceDa, m); }
     if (voce != null) try { voce.stop(); voce.shutdown(); } catch (Exception e) { }
     voce = null;
     if (spinta != null) try { spinta.release(); } catch (Exception e) { }
@@ -632,7 +649,7 @@ public class Guardiano extends AccessibilityService {
     togliVelo();
     android.widget.TextView v = new android.widget.TextView(this);
     v.setBackgroundColor(c.tinta);
-    v.setTextColor(c == Spie.Colore.BIANCO ? android.graphics.Color.BLACK : c == Spie.Colore.MANINA ? 0xFF6A1B4D : android.graphics.Color.WHITE);
+    v.setTextColor(c == Spie.Colore.BIANCO || c == Spie.Colore.MANINA ? android.graphics.Color.BLACK : android.graphics.Color.WHITE);
     v.setTextSize(26);
     if ((c == Spie.Colore.BIANCO || c == Spie.Colore.MANINA) && Build.VERSION.SDK_INT >= 26) v.setAutoSizeTextTypeUniformWithConfiguration(18, 46, 1, android.util.TypedValue.COMPLEX_UNIT_SP);   // piu grande che ci sta
     v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -640,8 +657,8 @@ public class Guardiano extends AccessibilityService {
     v.setPadding(40, 40, 40, 40);
     if (c == Spie.Colore.MANINA) {
       int alto = schermo().heightPixels;
-      v.setPadding(40, alto / 6, 40, alto / 4);
-      v.setCompoundDrawablesWithIntrinsicBounds(null, new Manina(Math.round(160 * getResources().getDisplayMetrics().density)), null, null);
+      v.setPadding(40, alto * 3 / 4, 40, alto / 12);   // la scritta c'e solo se la voce manca: sotto il sole
+      v.setBackground(new Manina(android.graphics.BitmapFactory.decodeResource(getResources(), R.drawable.claudio), c.tinta));
     }
     v.setText(testo);
     v.setOnClickListener(x -> { if (c == Spie.Colore.ARANCIO) zittisci(); togliVelo(); });
