@@ -24,5 +24,9 @@ final class Spie {
     return fresco && sano && s.condividi && guasto == 0 && etaPonte < 90000 && carica ? Colore.VERDE : Colore.NIENTE;
   }
 
+  // Avvisi bianchi a rotazione: tre toni, scritta nera leggibile su tutti. Lo stesso nome tiene il suo tono e due vicini non sono mai uguali.
+  static final int[] GRIGI = { 0xFFFFFFFF, 0xFFD2D2D2, 0xFFA6A6A6 };
+  static int grigio(int posto, int quanti) { return GRIGI[posto > 0 && posto == quanti - 1 && posto % 3 == 0 ? 1 : posto % 3]; }
+
   private Spie() { }
 }

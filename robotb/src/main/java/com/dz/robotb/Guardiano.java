@@ -341,7 +341,12 @@ public class Guardiano extends AccessibilityService {
   volatile JSONArray spiaBianco = new JSONArray();       // [{k: chiave, t: scritta}]: vaschette chantilly chieste dai clienti
   volatile int volumeBeep = 60;                          // 0-100, dal foglio del robot (BEEP_VOLUME)
   volatile long azioneUsata = -10 * 60000L;              // elapsedRealtime: ultimo comando da fuori (non le foto, che l'avviso devono vederlo)
+  volatile int beepMin = 10;                             // minuti fra un beep di promemoria e l'altro, dal foglio del robot (BEEP_MIN)
   String biancoSu = "";                                  // chiave dell'avviso bianco davanti adesso, "" = nessuno
+  String biancoUlt = "";                                 // ultimo mostrato: se il browser lavora in mezzo si riparte da li
+  int biancoPos = 0;                                     // il suo posto in elenco
+  long biancoDal = 0;                                    // elapsedRealtime da quando si vede
+  final java.util.Set<String> biancoVisti = new java.util.HashSet<>();   // gia annunciati col beep
   boolean eraSpento = false;                             // lo schermo era spento prima dell'avviso: dopo il tocco si rispegne
   long ultimoBeep = -10 * 60000L;
   volatile long spiaOrdini = 0;                          // elapsedRealtime del controllo ordini, 0 = mai arrivato
@@ -358,6 +363,7 @@ public class Guardiano extends AccessibilityService {
     JSONArray bi = x.optJSONArray("bianco");
     spiaBianco = bi == null ? new JSONArray() : bi;
     volumeBeep = Math.max(0, Math.min(100, x.optInt("volume", 60)));
+    beepMin = Math.max(1, x.optInt("beepMin", 10));
     long eta = x.optLong("eta", -1);
     spiaOrdini = eta < 0 ? 0 : SystemClock.elapsedRealtime() - eta;
     StringBuilder b = new StringBuilder("|");            // si ricordano solo i toccati ancora in elenco
@@ -383,38 +389,63 @@ public class Guardiano extends AccessibilityService {
   }
 
   // ---------- avviso bianco (23/12/2026, Daniel): un cliente ha chiesto la vaschetta di chantilly ----------
-  // Schermo acceso e bianco con la scritta, due beep leggeri ogni 30 s, finche qualcuno lo tocca; poi il prossimo, o tutto a riposo.
-  // Mentre il browser lavora (o arrivano comandi da fuori) la scritta si toglie e torna dopo; i beep continuano.
-  static final long BEEP_OGNI_MS = 30000;
-  JSONObject bianco() {
+  // Schermo acceso con la scritta finche qualcuno la tocca. Piu di uno (Daniel 23/12 13:15): a rotazione, 10 secondi l'uno, in tre toni dal bianco
+  // al grigio, con "1 di 3"; un tocco toglie solo quello che si vede. Nel primo secondo e mezzo il tocco non conta: era per quello di prima.
+  // Un beep quando ne arriva uno nuovo, poi un promemoria ogni beepMin minuti (ogni 30 secondi era insopportabile, Rosy 23/12).
+  // Mentre il browser lavora (o arrivano comandi da fuori) la scritta si toglie e torna dopo.
+  static final long GIRO_MS = 10000, TOCCO_MS = 1500;
+  java.util.List<JSONObject> bianchi() {
+    java.util.List<JSONObject> r = new java.util.ArrayList<>();
     JSONArray l = spiaBianco;
-    for (int i = 0; i < l.length(); i++) { JSONObject o = l.optJSONObject(i); if (o != null && !zitte.contains("|" + o.optString("k") + "|")) return o; }
-    return null;
+    for (int i = 0; i < l.length(); i++) { JSONObject o = l.optJSONObject(i); if (o != null && !zitte.contains("|" + o.optString("k") + "|")) r.add(o); }
+    return r;
+  }
+  static int posto(java.util.List<JSONObject> l, String k) {
+    for (int i = 0; i < l.size(); i++) if (l.get(i).optString("k").equals(k)) return i;
+    return -1;
   }
   // true = c'e un avviso bianco aperto: niente lampi
   boolean giroBianco() {
-    JSONObject o = robot ? bianco() : null;
-    if (o == null) { if (!biancoSu.isEmpty()) chiudiBianco(); return false; }
+    java.util.List<JSONObject> l = bianchi();
+    if (!robot || l.isEmpty()) { biancoVisti.clear(); biancoUlt = ""; biancoPos = 0; if (!biancoSu.isEmpty()) chiudiBianco(); return false; }
     long ora = SystemClock.elapsedRealtime();
-    if (ora - ultimoBeep >= BEEP_OGNI_MS - 2500) { ultimoBeep = ora; beep(); }
+    boolean nuovo = false;
+    for (JSONObject o : l) nuovo |= biancoVisti.add(o.optString("k"));
+    if (nuovo || ora - ultimoBeep >= beepMin * BuildConfig.MINUTO_MS) { ultimoBeep = ora; beep(); }
     if (lampo) return true;                              // finisce il lampo, poi tocca a questo
     Sorveglia.Segni s = segni;
     if (s.lavora || s.aggiorna || ora - azioneUsata < 15000) { if (!biancoSu.isEmpty()) togliVelo(); return true; }
-    String k = o.optString("k");
-    if (k.equals(biancoSu) && velo != null) { if (!schermoAcceso()) tieniAcceso(); return true; }
+    boolean davanti = velo != null && !biancoSu.isEmpty();
+    int n = l.size(), p = posto(l, biancoUlt);
+    if (p < 0) p = biancoPos % n;                        // appena toccato: tocca a quello che ne ha preso il posto
+    else if (davanti && ora - biancoDal >= GIRO_MS - 2500) p = (p + 1) % n;
+    JSONObject o = l.get(p);
+    String k = o.optString("k"), t = (n > 1 ? (p + 1) + " di " + n + "\n\n" : "") + o.optString("t") + "\n\nTocca = fatto";
     boolean spento = !schermoAcceso();
-    mostraVelo(Spie.Colore.BIANCO, o.optString("t") + "\n\nTocca = letto");
-    velo.setOnClickListener(x -> {
-      zitta(k);
-      nota = "letto " + o.optString("t").replaceAll("\\s+", " ") + " " + new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ITALY).format(new java.util.Date());
-      Log.i(TAG, "bianco toccato " + k);
-      if (bianco() == null) chiudiBianco(); else { togliVelo(); ultimoBeep = 0; h.postDelayed(this::giroBianco, 800); }
-    });
-    biancoSu = k;
-    if (spento) eraSpento = true;
-    tieniAcceso();
-    Log.i(TAG, "bianco mostrato " + k);
+    if (!davanti) {
+      mostraVelo(Spie.Colore.BIANCO, t);
+      velo.setOnClickListener(x -> toccatoBianco());
+      if (spento) eraSpento = true;
+      tieniAcceso();
+    } else {
+      if (!t.contentEquals(velo.getText())) velo.setText(t);
+      if (spento) tieniAcceso();
+    }
+    velo.setBackgroundColor(Spie.grigio(p, n));
+    if (!davanti || !k.equals(biancoSu)) { biancoDal = ora; Log.i(TAG, "bianco mostrato " + k + " " + (p + 1) + "/" + n); }
+    biancoSu = biancoUlt = k;
+    biancoPos = p;
     return true;
+  }
+  void toccatoBianco() {
+    if (biancoSu.isEmpty() || SystemClock.elapsedRealtime() - biancoDal < TOCCO_MS) { Log.i(TAG, "bianco: tocco troppo presto"); return; }
+    String k = biancoSu;
+    java.util.List<JSONObject> l = bianchi();
+    int p = posto(l, k);
+    if (p >= 0) nota = "fatto " + l.get(p).optString("t").replaceAll("\\s+", " ") + " " + new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ITALY).format(new java.util.Date());
+    zitta(k);
+    Log.i(TAG, "bianco toccato " + k);
+    if (bianchi().isEmpty()) chiudiBianco(); else { togliVelo(); h.postDelayed(this::giroBianco, 800); }
   }
   void tieniAcceso() {
     if (lampoWl != null && lampoWl.isHeld()) lampoWl.release();
@@ -532,7 +563,7 @@ public class Guardiano extends AccessibilityService {
         Bundle b = chiama(BROWSER + ".robot", "occupato", null);
         if (b == null || b.getBoolean("occupato", true)) return;
         h.post(() -> {
-          if (velo != null || !schermoAcceso() || SystemClock.elapsedRealtime() - schermoUsato < 15000 || coloreSpia() != Spie.Colore.ARANCIO || bianco() != null) return;
+          if (velo != null || !schermoAcceso() || SystemClock.elapsedRealtime() - schermoUsato < 15000 || coloreSpia() != Spie.Colore.ARANCIO || !bianchi().isEmpty()) return;
           mostraVelo(Spie.Colore.ARANCIO, "MANCA LA FOTO\n\n" + arancio() + "\n\nTocca per far smettere");
           h.postDelayed(viaVelo, 60000);
         });

@@ -194,7 +194,7 @@ try:
     aspetta("    e torna il verde", lambda: lampi("VERDE") > v, 120)
     assert lampi("ARANCIO") == n, "KO   3g. arancione anche dopo il tocco"
 
-    # 3h. vaschetta chantilly: schermo bianco che resta acceso, beep ogni 30 s, uno per volta, un tocco lo spegne
+    # 3h. vaschetta chantilly: schermo bianco che resta acceso, beep all'arrivo e poi ogni BEEP_MIN minuti; piu di uno = a rotazione, un tocco toglie quello
     vede = lambda: "SPIA BIANCO" in sh("dumpsys window windows", ok=False)
     conta = lambda x: sh("logcat -d -s ROBOTB:I", ok=False).count(x)
     aspetta("3h. schermo spento prima della prova", lambda: not sveglio(), 30)
@@ -202,18 +202,19 @@ try:
            {"k": "C2", "t": "CHANTILLY: RISPOSTA DA LEGGERE\n\nMARIO ROSSI\nritiro oggi 11:00\n\n\"ok grazie, a che ora chiudete?\""}]
     # come sul Samsung vero: il wake lock del controllore non accende lo schermo, lo accende il browser
     sh("setprop log.tag.ROBOTB_BUIO DEBUG")
-    spie(bianco=due, volume=60)
+    spie(bianco=due[:1], volume=60, beepMin=10)   # nella prova un minuto dura 6 s: promemoria ogni 60 s
     aspetta("    avviso bianco a schermo acceso", lambda: vede() and sveglio(), 60)
     time.sleep(2)
     with open(os.path.join(D, "bianco-1.png"), "wb") as f:
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
     n = conta(": beep")
+    assert n == 1, "KO   3h. all'arrivo un beep solo, sentiti %d" % n
     for _ in range(35):   # lo schermo si spegnerebbe dopo 15 s: deve restare acceso
         assert vede() and sveglio(), "KO   3h. avviso sparito da solo"
         time.sleep(1.8)
     k = conta(": beep") - n
     print("     %d beep in circa 65-90 s, avviso sempre davanti" % k, flush=True)
-    assert 2 <= k <= 4, "KO   3h. beep"
+    assert 1 <= k <= 2, "KO   3h. beep"
     t = time.time()   # il robot lavora mentre l'avviso e aperto: il lavoro arriva in fondo e l'avviso torna
     comando(33, "click", "TASTO")
     aspetta("    click del robot arrivato con l'avviso aperto", lambda: clic(t), 60)
@@ -225,12 +226,25 @@ try:
     aspetta("    avviso di nuovo davanti", lambda: vede() and sveglio(), 60)
     time.sleep(1)
     sh("input tap 160 320")
-    aspetta("    toccato il primo: letto, arriva il secondo", lambda: conta("bianco toccato C1") == 1 and conta("bianco mostrato C2") >= 1 and vede(), 15)
-    time.sleep(1)
-    with open(os.path.join(D, "bianco-2.png"), "wb") as f:
-        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
-    sh("input tap 160 320")
-    aspetta("    toccato il secondo: avviso via", lambda: conta("bianco toccato C2") == 1 and not vede(), 15)
+    aspetta("    toccato: avviso via", lambda: conta("bianco toccato C1") == 1 and not vede(), 15)
+    # quattro insieme: girano, si vede quanti sono, il tocco toglie solo quello davanti
+    aspetta("    schermo a riposo prima dei quattro", lambda: not sveglio(), 30)
+    n = conta(": beep")
+    spie(bianco=due + [{"k": "C%d" % i, "t": "NUOVA VASCHETTA CHANTILLY L\n\nCLIENTE %d\nritiro oggi 1%d:00" % (i, i)} for i in (3, 4, 5)], volume=60, beepMin=100)
+    for i, k in enumerate(("C2", "C3", "C4", "C5")):
+        aspetta("    a rotazione: %s, %d di 4" % (k, i + 1), lambda: conta("bianco mostrato %s %d/4" % (k, i + 1)) >= 1 and vede(), 60 if i == 0 else 20)
+        with open(os.path.join(D, "bianco-giro-%d.png" % (i + 1)), "wb") as f:
+            f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    aspetta("    e ricomincia dal primo", lambda: conta("bianco mostrato C2 1/4") >= 2, 20)
+    sh("input tap 160 320")   # subito dopo il cambio: era per quello di prima
+    time.sleep(0.5)
+    print("     tocco appena dopo il cambio: %d ignorati, %d presi" % (conta("tocco troppo presto"), conta("bianco toccato") - 1), flush=True)
+    assert conta(": beep") - n == 1, "KO   3h. quattro avvisi insieme: un beep solo"
+    for m in (3, 2, 1, 0):   # si toccano tutti, uno alla volta
+        if conta("bianco toccato") - 1 >= 4 - m: continue
+        time.sleep(2.5)
+        sh("input tap 160 320")
+        aspetta("    toccato, ne restano %d" % m, lambda: conta("bianco toccato") - 1 == 4 - m and vede() == (m > 0), 20)
     aspetta("    schermo di nuovo a riposo", lambda: not sveglio(), 30)
     n, v = conta(": beep"), lampi("VERDE")
     time.sleep(70)

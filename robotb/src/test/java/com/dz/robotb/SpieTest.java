@@ -41,4 +41,10 @@ public class SpieTest {
     s.aggiorna = true;
     assertEquals(Colore.NIENTE, c(false, 60 * MIN, 60 * MIN, MIN, "x", "x", true));
   }
+
+  @Test public void grigiVicinoSempreDiversi() {
+    assertEquals(0xFFFFFFFF, Spie.grigio(0, 1));
+    for (int n = 2; n < 15; n++) for (int i = 0; i < n; i++)
+      org.junit.Assert.assertNotEquals(n + " avvisi, posto " + i, Spie.grigio(i, n), Spie.grigio((i + 1) % n, n));
+  }
 }
