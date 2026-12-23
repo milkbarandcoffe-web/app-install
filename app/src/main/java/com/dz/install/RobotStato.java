@@ -29,6 +29,11 @@ public class RobotStato extends ContentProvider {
     if ("aggiorna".equals(metodo)) { Aggiornamento.controlla(c, true); return r; }
     if ("aggiorna_controllore".equals(metodo)) { Aggiornamento.installaControllore(c); return r; }
     if ("installa_webcam".equals(metodo)) { Aggiornamento.installaWebcam(c); return r; }
+    if ("sveglia".equals(metodo)) {         // 23/12/2026: sul Samsung lo schermo spento si accende solo da qui, non dal controllore
+      long ms = extra == null ? 10000 : Math.max(1000, Math.min(60000, extra.getLong("ms", 10000)));
+      if (b != null) b.runOnUiThread(() -> b.accendi(ms));
+      return r;
+    }
     if ("occupato".equals(metodo)) { r.putBoolean("occupato", b != null && (b.occupato() || b.allarmeSuona)); return r; }   // per i lampi: posso rispegnere lo schermo?
     if (!"stato".equals(metodo)) throw new IllegalArgumentException("metodo non previsto");
 

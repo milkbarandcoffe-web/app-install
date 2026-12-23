@@ -242,10 +242,12 @@ public class Guardiano extends AccessibilityService {
   void tornaRete(String wifi) {
     Log.i(TAG, "torno sulla Wi-Fi " + wifi);
     svegliaPer(40000);
-    try {
-      startActivity(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
-    } catch (Exception e) { Log.w(TAG, "Wi-Fi: " + e); return; }
-    h.postDelayed(() -> cercaRete(wifi, 0), 7000);
+    aSchermoAcceso(() -> {
+      try {
+        startActivity(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+      } catch (Exception e) { Log.w(TAG, "Wi-Fi: " + e); return; }
+      h.postDelayed(() -> cercaRete(wifi, 0), 7000);
+    }, () -> { nota = "Wi-Fi " + wifi + ": lo schermo non si accende"; Log.w(TAG, nota); });
   }
   void cercaRete(String wifi, int volta) {
     boolean trovata = premiRete(wifi);
@@ -416,8 +418,7 @@ public class Guardiano extends AccessibilityService {
   }
   void tieniAcceso() {
     if (lampoWl != null && lampoWl.isHeld()) lampoWl.release();
-    lampoWl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "robotb:bianco");
-    lampoWl.acquire();
+    lampoWl = accendi(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "robotb:bianco", 0);
   }
   // Tutto a riposo: se lo schermo era spento si rispegne come dopo un lampo (solo a browser libero).
   void chiudiBianco() {
@@ -467,10 +468,10 @@ public class Guardiano extends AccessibilityService {
   void lampeggia(Spie.Colore c) {
     mostraVelo(c, c == Spie.Colore.ARANCIO ? "MANCA LA FOTO\n\n" + arancio() : c == Spie.Colore.ROSSO ? (spiaRosso.isEmpty() ? "ROBOT FERMO" : spiaRosso) : "");
     lampo = true;
-    lampoWl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "robotb:lampo");
-    lampoWl.acquire(5000);
+    lampoWl = accendi(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "robotb:lampo", 8000);
     Log.i(TAG, "lampo " + c);
-    h.postDelayed(this::fineLampo, c == Spie.Colore.VERDE ? 1000 : 2000);
+    aspettaAcceso(0, () -> h.postDelayed(this::fineLampo, c == Spie.Colore.VERDE ? 1000 : 2000),
+      () -> { Log.w(TAG, "lampo: lo schermo non si accende"); if (lampo) togliVelo(); });
   }
   // Rispegne solo se nel frattempo il browser non ha cominciato a lavorare e nessuno ha toccato. Se non risponde non si spegne niente:
   // ci pensa il telefono col suo tempo.
@@ -505,6 +506,7 @@ public class Guardiano extends AccessibilityService {
     WindowManager.LayoutParams p = new WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
       android.graphics.PixelFormat.OPAQUE);
+    if (c == Spie.Colore.BIANCO) p.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;   // resta acceso finche qualcuno lo tocca
     p.setTitle("SPIA " + c);
     p.screenBrightness = c.luce;
     if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -704,14 +706,12 @@ public class Guardiano extends AccessibilityService {
         case "tocca": {
           String[] p = t.split(",");
           float x = Float.parseFloat(p[0].trim()), y = Float.parseFloat(p[1].trim());
-          sveglia();
-          tocca(x, y, x, y, 80, a);
+          aSchermoAcceso(() -> tocca(x, y, x, y, 80, a), () -> esito(a, false, "lo schermo non si accende"));
           return;
         }
         case "scorri": {
           boolean giu = !"su".equals(t.trim());
-          sveglia();
-          tocca(0.5f, giu ? 0.75f : 0.3f, 0.5f, giu ? 0.3f : 0.75f, 350, a);
+          aSchermoAcceso(() -> tocca(0.5f, giu ? 0.75f : 0.3f, 0.5f, giu ? 0.3f : 0.75f, 350, a), () -> esito(a, false, "lo schermo non si accende"));
           return;
         }
         case "indietro": esito(a, performGlobalAction(GLOBAL_ACTION_BACK), "indietro"); return;
@@ -840,11 +840,36 @@ public class Guardiano extends AccessibilityService {
   @SuppressWarnings("deprecation")
   void svegliaPer(long ms) {
     try {
-      PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-      if (pm.isInteractive() && ms <= 8000) return;
-      PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "robotb:sveglia");
-      wl.acquire(ms);
+      if (schermoAcceso() && ms <= 8000) return;
+      accendi(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ON_AFTER_RELEASE, "robotb:sveglia", ms);
     } catch (Exception e) { }
+  }
+  // 23/12/2026: unico punto che accende lo schermo. Sul Samsung vero, a schermo spento, il wake lock di questo servizio non lo accende
+  // (foto nere alle 8:16 e 8:42), quello del robot browser si: lo si chiede anche a lui. ms 0 = finche non si rilascia.
+  @SuppressWarnings("deprecation")
+  PowerManager.WakeLock accendi(int tipo, String nome, long ms) {
+    boolean spento = !schermoAcceso();
+    boolean solo = BuildConfig.DEBUG && Log.isLoggable("ROBOTB_BUIO", Log.DEBUG);   // prova: come sul Samsung, il mio wake lock non accende
+    PowerManager.WakeLock wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(tipo | (solo ? 0 : PowerManager.ACQUIRE_CAUSES_WAKEUP), nome);
+    if (ms > 0) wl.acquire(ms); else wl.acquire();
+    if (spento) filoDomande.execute(() -> {
+      Bundle x = new Bundle();
+      x.putLong("ms", ms > 0 ? ms : 10000);
+      chiama(BROWSER + ".robot", "sveglia", x);
+    });
+    return wl;
+  }
+  // Lo schermo ci mette un attimo: si guarda ogni 100 ms, al massimo per 4 secondi.
+  void aspettaAcceso(int volta, Runnable si, Runnable no) {
+    if (schermoAcceso()) si.run();
+    else if (volta >= 40) no.run();
+    else h.postDelayed(() -> aspettaAcceso(volta + 1, si, no), 100);
+  }
+  // Prima lo schermo acceso, poi il lavoro (tocchi, foto, pagine): a schermo spento si perderebbe.
+  void aSchermoAcceso(Runnable si, Runnable no) {
+    if (schermoAcceso()) { si.run(); return; }
+    sveglia();
+    aspettaAcceso(0, () -> h.postDelayed(si, 600), no);
   }
 
   // ---------- foto dello schermo intero (Android 11+, nessuna finestra di consenso) ----------
@@ -854,7 +879,9 @@ public class Guardiano extends AccessibilityService {
     long ora = SystemClock.uptimeMillis();
     if (ora - ultimaFoto < 2000) return;
     ultimaFoto = ora;
-    sveglia();
+    aSchermoAcceso(this::scatta, this::scatta);
+  }
+  void scatta() {
     try {
       takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
         @Override public void onSuccess(ScreenshotResult s) {

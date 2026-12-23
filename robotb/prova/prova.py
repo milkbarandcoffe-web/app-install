@@ -200,6 +200,8 @@ try:
     aspetta("3h. schermo spento prima della prova", lambda: not sveglio(), 30)
     due = [{"k": "C1", "t": "NUOVA VASCHETTA CHANTILLY S\n\nMICHELA FINOTTO\nritiro oggi 10:00"},
            {"k": "C2", "t": "CHANTILLY: RISPOSTA DA LEGGERE\n\nMARIO ROSSI\nritiro oggi 11:00\n\n\"ok grazie, a che ora chiudete?\""}]
+    # come sul Samsung vero: il wake lock del controllore non accende lo schermo, lo accende il browser
+    sh("setprop log.tag.ROBOTB_BUIO DEBUG")
     spie(bianco=due, volume=60)
     aspetta("    avviso bianco a schermo acceso", lambda: vede() and sveglio(), 60)
     time.sleep(2)
@@ -234,6 +236,9 @@ try:
     time.sleep(70)
     assert conta(": beep") == n and not vede(), "KO   3h. suona ancora dopo il tocco"
     aspetta("    niente piu beep, tornano i lampi verdi", lambda: lampi("VERDE") > v, 90)
+    assert conta("lo schermo non si accende") == 0, "KO   3h. lampo al buio"
+    aspetta("    lampo finito", lambda: not sveglio(), 30)
+    sh("setprop log.tag.ROBOTB_BUIO INFO")
     comando(32, "schermo", "acceso")
     aspetta("    schermo riacceso, browser davanti", lambda: sveglio() and davanti(), 60)
 
