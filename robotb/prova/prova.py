@@ -58,31 +58,28 @@ def accessibilita(*s):
     sh("settings put secure accessibility_enabled 1")
 
 
-def schermo(spiega=False):
+def schermo(foto=None):
     """Centro del tasto verde e centro dell'improntina grigia sullo schermo (frazioni 0-1), None se non ci sono."""
     d = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
     w, h = int.from_bytes(d[0:4], "little"), int.from_bytes(d[4:8], "little")
     d = d[len(d) - w * h * 4:]
     v, g = [], []
-    for y in range(0, h, 2):
-        r = d[y * w * 4:(y + 1) * w * 4]
-        for x in range(0, w, 2):
-            a, b, c = r[x * 4], r[x * 4 + 1], r[x * 4 + 2]
-            if b > 240 and a < 20 and c < 20:
-                v.append((x, y))
-            elif 125 <= a <= 142 and 160 <= b <= 180 and 125 <= c <= 142:   # grigio trasparente sul verde
-                g.append((x, y))
-    centro = lambda p: ((min(q[0] for q in p) + max(q[0] for q in p)) / 2 / w, (min(q[1] for q in p) + max(q[1] for q in p)) / 2 / h) if len(p) > 12 else None   # l'improntina ha circa 36 punti su questo schermo
-    if spiega:
-        from collections import Counter
-        x0, x1, y0, y1 = (min(q[0] for q in v), max(q[0] for q in v), min(q[1] for q in v), max(q[1] for q in v)) if v else (0, w - 1, 0, h - 1)
-        k = Counter(tuple(d[(y * w + x) * 4:(y * w + x) * 4 + 3]) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1))
-        print("     schermo %dx%d, tasto %s, colori %s" % (w, h, (x0, y0, x1, y1), k.most_common(8)), flush=True)
+    for i in range(0, w * h * 4, 4):
+        a, b, c = d[i], d[i + 1], d[i + 2]
+        if b > 240 and a < 20 and c < 20:
+            v.append((i // 4 % w, i // 4 // w))
+        elif 125 <= a <= 142 and 160 <= b <= 180 and 125 <= c <= 142:   # grigio trasparente sul verde
+            g.append((i // 4 % w, i // 4 // w))
+    centro = lambda p: ((min(q[0] for q in p) + max(q[0] for q in p)) / 2 / w, (min(q[1] for q in p) + max(q[1] for q in p)) / 2 / h) if len(p) > 40 else None
+    if foto:
+        with open(os.path.join(D, foto), "wb") as f:
+            f.write(b"P6 %d %d 255\n" % (w, h) + b"".join(d[i:i + 3] for i in range(0, w * h * 4, 4)))
+        print("     %s: %dx%d, tasto %s, improntina %s (%d punti)" % (foto, w, h, centro(v), centro(g), len(g)), flush=True)
     return centro(v), centro(g)
 
 
 def improntina(chi):
-    schermo(True)
+    schermo("improntina-%s.ppm" % chi.replace(" ", "-"))
 
     def c():
         v, g = schermo()
