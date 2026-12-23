@@ -270,7 +270,7 @@ try:
 
     # 3i. la manina che saluta: da sola quando partirebbe il verde, poi lo schermo si rispegne; un avviso bianco la toglie subito
     manina = lambda: "SPIA MANINA" in sh("dumpsys window windows", ok=False)
-    json.dump({"frasi": ["Ciao Rosy!", "Forza ragazzi, siete bravi!"], "voce": 100, "forza": 15}, open(os.path.join(D, "saluti.json"), "w"))
+    json.dump({"frasi": ["Ciao Rosy!", "Forza ragazzi, siete bravi!"], "voce": 100, "forza": 15, "tono": 115, "velocita": 115}, open(os.path.join(D, "saluti.json"), "w"))
     volume = lambda: sh("cmd media_session volume --stream 4 --get", ok=False).split("volume is")[-1].strip()
     vol = volume()
     sh("setprop log.tag.ROBOTB_SALUTO DEBUG")

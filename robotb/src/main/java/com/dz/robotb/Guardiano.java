@@ -515,7 +515,7 @@ public class Guardiano extends AccessibilityService {
   // SALUTI_VOCE: 0 = zitta), senza APK nuovo.
   static long durata(String frase) { return Math.max(6000, 4000 + frase.length() * 90L); }   // il tempo di dirla (circa 15 lettere al secondo)
   volatile JSONArray salutiFrasi = new JSONArray();
-  volatile int salutiVoce = 0, salutiForza = 0;   // volume 0-100; forza = decibel in piu dati alla sola voce
+  volatile int salutiVoce = 0, salutiForza = 0, salutiTono = 100, salutiVelocita = 100;   // volume 0-100; decibel in piu dati alla sola voce; tono e velocita: 100 = normale
   boolean saluto = false, salutoDaSpento = false;
   android.speech.tts.TextToSpeech voce;
   android.media.audiofx.LoudnessEnhancer spinta;
@@ -576,6 +576,8 @@ public class Guardiano extends AccessibilityService {
         volumeMio = am.getStreamVolume(s);
         v.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM)
           .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+        v.setPitch(salutiTono / 100f);
+        v.setSpeechRate(salutiVelocita / 100f);
         Bundle p = new Bundle();
         String piu = "";
         if (salutiForza > 0) try {   // piu forte del massimo del telefono; se non si puo, si parla lo stesso
@@ -749,6 +751,8 @@ public class Guardiano extends AccessibilityService {
     salutiFrasi = frasi == null ? new JSONArray() : frasi;
     salutiVoce = sal == null ? 0 : Math.max(0, Math.min(100, sal.optInt("voce", 0)));
     salutiForza = sal == null ? 0 : Math.max(0, Math.min(30, sal.optInt("forza", 0)));
+    salutiTono = sal == null ? 100 : Math.max(50, Math.min(200, sal.optInt("tono", 100)));
+    salutiVelocita = sal == null ? 100 : Math.max(50, Math.min(200, sal.optInt("velocita", 100)));
     JSONObject dove = r.optJSONObject("rete");
     if (dove != null) {   // ponte vecchio senza "rete": il diario resta qui e si rimanda
       if (!mioDiario.isEmpty()) { diario.mandate(mioDiario); prefs.edit().putString("diario", diario.testo()).apply(); }
