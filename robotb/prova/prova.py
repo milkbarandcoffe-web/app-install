@@ -59,7 +59,7 @@ def accessibilita(*s):
 
 
 def schermo(foto=None, blu=False):
-    """Centro del tasto verde e centro dell'improntina grigia sullo schermo (frazioni 0-1), None se non ci sono."""
+    """Centro del tasto verde e centro dell'improntina rosa sullo schermo (frazioni 0-1), None se non ci sono."""
     d = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
     w, h = int.from_bytes(d[0:4], "little"), int.from_bytes(d[4:8], "little")
     d = d[len(d) - w * h * 4:]
@@ -70,9 +70,9 @@ def schermo(foto=None, blu=False):
             b, c = c, b
         if b > 240 and a < 20 and c < 20:
             v.append((i // 4 % w, i // 4 // w))
-        elif 125 <= a <= 142 and 160 <= b <= 180 and 125 <= c <= 142:   # grigio trasparente sul verde
+        elif 60 <= a <= 190:   # rosa trasparente: solo lei porta rosso sul tasto verde o sul campo blu
             g.append((i // 4 % w, i // 4 // w))
-    if v:   # solo dentro il tasto: altrove la pagina puo avere grigi uguali
+    if v:   # solo dentro il tasto: altrove la pagina ha altri colori
         x0, x1, y0, y1 = min(q[0] for q in v), max(q[0] for q in v), min(q[1] for q in v), max(q[1] for q in v)
         g = [q for q in g if x0 <= q[0] <= x1 and y0 <= q[1] <= y1]
     centro = lambda p: ((min(q[0] for q in p) + max(q[0] for q in p)) / 2 / w, (min(q[1] for q in p) + max(q[1] for q in p)) / 2 / h) if len(p) > 40 else None
