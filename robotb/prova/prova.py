@@ -267,35 +267,6 @@ try:
     assert conta("lo schermo non si accende") == 0, "KO   3h. lampo al buio"
     aspetta("    lampo finito", lambda: not sveglio(), 30)
     sh("setprop log.tag.ROBOTB_BUIO INFO")
-
-    # 3i. la manina che saluta: da sola quando partirebbe il verde, poi lo schermo si rispegne; un avviso bianco la toglie subito
-    manina = lambda: "SPIA MANINA" in sh("dumpsys window windows", ok=False)
-    json.dump({"frasi": ["Ciao Rosy!", "Forza ragazzi, siete bravi!"], "voce": 100, "forza": 15, "tono": 115, "velocita": 115}, open(os.path.join(D, "saluti.json"), "w"))
-    volume = lambda: sh("cmd media_session volume --stream 4 --get", ok=False).split("volume is")[-1].strip()
-    vol = volume()
-    sh("setprop log.tag.ROBOTB_SALUTO DEBUG")
-    aspetta("3i. la manina saluta da sola", lambda: manina() and sveglio(), 120)
-    time.sleep(1.5)
-    with open(os.path.join(D, "manina.png"), "wb") as f:
-        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
-    aspetta("    via la manina, schermo spento", lambda: not manina() and not sveglio(), 30)
-    time.sleep(2)
-    print("     volume sveglia prima %s, dopo %s" % (vol, volume()), flush=True)
-    assert volume() == vol, "KO   3i. il volume non e tornato com'era"
-    assert conta(": saluto ") == 1, "KO   3i. un saluto solo per fascia"
-    t = time.time()
-    json.dump([{"riga": 28, "cmd": "saluta", "testo": ""}], open(os.path.join(D, "azioni.json"), "w"))
-    aspetta("    a comando, frase dopo", lambda: conta(": saluto Forza ragazzi") == 1 and manina(), 60)
-    spie(bianco=[{"k": "C9", "t": "NUOVA VASCHETTA CHANTILLY S\n\nCLIENTE 9\nritiro oggi 19:00"}], volume=60, beepMin=100)   # chiave nuova: C1-C5 sono gia toccati
-    json.dump([{"riga": 29, "cmd": "saluta", "testo": "Una frase molto lunga, " * 8}], open(os.path.join(D, "azioni.json"), "w"))
-    aspetta("    esito della voce", lambda: [e for x in guardie(t, True) for e in x.get("esiti", []) if e["riga"] == 28 and e["ok"]], 60)
-    print("     ", [e["msg"] for x in guardie(t, True) for e in x.get("esiti", []) if e["riga"] in (28, 29)], flush=True)
-    aspetta("    un avviso bianco vince sulla manina", lambda: vede() and not manina(), 90)
-    time.sleep(3)
-    sh("input tap 160 320")
-    aspetta("    toccato: avviso via", lambda: not vede(), 15)
-    os.remove(os.path.join(D, "saluti.json"))
-    aspetta("    schermo a riposo", lambda: not sveglio(), 60)
     comando(32, "schermo", "acceso")
     aspetta("    schermo riacceso, browser davanti", lambda: sveglio() and davanti(), 60)
 

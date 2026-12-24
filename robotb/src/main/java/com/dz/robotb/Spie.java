@@ -6,8 +6,7 @@ package com.dz.robotb;
 final class Spie {
   enum Colore {
     NIENTE(0, 0, 0f), VERDE(60000, 0xFF00C853, 0.3f), ARANCIO(20000, 0xFFFF8F00, 1f), ROSSO(20000, 0xFFD50000, 1f),
-    BIANCO(0, 0xFFFFFFFF, 1f),   // non e un lampo: avviso fisso con beep (Guardiano.giroBianco)
-    MANINA(0, 0xFFFFFFFF, 1f);   // il sole di Claudio che saluta e parla, bianco senza scritte (Guardiano.saluta)
+    BIANCO(0, 0xFFFFFFFF, 1f);   // non e un lampo: avviso fisso con beep (Guardiano.giroBianco)
     final long ogni; final int tinta; final float luce;
     Colore(long o, int t, float l) { ogni = o; tinta = t; luce = l; }
   }
@@ -28,15 +27,6 @@ final class Spie {
   // Avvisi bianchi a rotazione: tre toni, scritta nera leggibile su tutti. Lo stesso nome tiene il suo tono e due vicini non sono mai uguali.
   static final int[] GRIGI = { 0xFFFFFFFF, 0xFFD2D2D2, 0xFFA6A6A6 };
   static int grigio(int posto, int quanti) { return GRIGI[posto > 0 && posto == quanti - 1 && posto % 3 == 0 ? 1 : posto % 3]; }
-
-  // La manina che saluta (23/12/2026, Daniel "ogni tanto una manina che saluta"): una volta per fascia, a un minuto diverso ogni giorno.
-  // Se in quei 25 minuti il robot non e libero, il saluto si salta. minuto = minuti dalla mezzanotte; -1 = adesso niente.
-  static final int[] FASCE = { 9, 11, 14, 16 };
-  static int inizio(long giorno, int i) { return FASCE[i] * 60 + (int) Math.floorMod((giorno * 7 + i) * 7919L, 90L); }
-  static int fascia(long giorno, int minuto) {
-    for (int i = 0; i < FASCE.length; i++) { int da = inizio(giorno, i); if (minuto >= da && minuto < da + 25) return i; }
-    return -1;
-  }
 
   private Spie() { }
 }

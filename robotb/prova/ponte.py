@@ -32,9 +32,6 @@ class H(BaseHTTPRequestHandler):
             f = os.path.join(D, "spie.json")   # come ROBOT-X: rosso, arancio, eta
             if os.path.exists(f):
                 r["spie"] = json.load(open(f))
-            f = os.path.join(D, "saluti.json")   # come ROBOT-X 0.5.19: frasi e volume della voce
-            if os.path.exists(f):
-                r["saluti"] = json.load(open(f))
             if os.path.exists(os.path.join(D, "vuole-foto")):
                 r["foto"] = True
             if b.get("foto"):

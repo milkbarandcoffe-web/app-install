@@ -110,7 +110,6 @@ public class Guardiano extends AccessibilityService {
     if (attivo == this) attivo = null;
     togliImpronta();
     togliVelo();
-    zittoVoce();
     try { unregisterReceiver(accesoSpento); } catch (Exception e) { }
     h.removeCallbacksAndMessages(null);
     filoSorveglia.shutdownNow();
@@ -414,7 +413,6 @@ public class Guardiano extends AccessibilityService {
     boolean nuovo = false;
     for (JSONObject o : l) nuovo |= biancoVisti.add(o.optString("k"));
     if (nuovo || ora - ultimoBeep >= beepMin * BuildConfig.MINUTO_MS) { ultimoBeep = ora; beep(); }
-    if (saluto) { eraSpento = eraSpento || salutoDaSpento; togliVelo(); }   // la manina non copre mai un avviso
     if (lampo) return true;                              // finisce il lampo, poi tocca a questo
     Sorveglia.Segni s = segni;
     if (s.lavora || s.aggiorna || ora - azioneUsata < 15000 || ora < riavvioFino) { if (!biancoSu.isEmpty()) togliVelo(); return true; }
@@ -494,7 +492,6 @@ public class Guardiano extends AccessibilityService {
         if (velo != null || segni.lavora || Build.VERSION.SDK_INT < 28 || schermoAcceso()) return;
         Spie.Colore c = coloreSpia();
         long ora = SystemClock.elapsedRealtime();
-        if (c == Spie.Colore.VERDE && forseSaluta(ora)) { ultimoLampo = ora; return; }
         if (c == Spie.Colore.NIENTE || ora - ultimoLampo < c.ogni - 2500) return;
         ultimoLampo = ora;
         lampeggia(c);
@@ -509,124 +506,6 @@ public class Guardiano extends AccessibilityService {
     aspettaAcceso(0, () -> h.postDelayed(this::fineLampo, c == Spie.Colore.VERDE ? 1000 : 2000),
       () -> { Log.w(TAG, "lampo: lo schermo non si accende"); if (lampo) togliVelo(); });
   }
-  // ---------- la manina che saluta (23/12/2026, Daniel: "una manina che saluta ... ciao Rosy", "anche a voce", "forza ragazzi, siete bravi") ----------
-  // Pochi secondi, 4 volte al giorno (Spie.FASCE), una frase alla volta a turno: non si ripete finche non sono finite tutte. Solo quando
-  // partirebbe il lampo verde: schermo spento, robot libero, nessun avviso. Frasi e volume della voce dal foglio del robot (SALUTI,
-  // SALUTI_VOCE: 0 = zitta), senza APK nuovo.
-  static long durata(String frase) { return Math.max(6000, 4000 + frase.length() * 90L); }   // il tempo di dirla (circa 15 lettere al secondo)
-  volatile JSONArray salutiFrasi = new JSONArray();
-  volatile int salutiVoce = 0, salutiForza = 0, salutiTono = 100, salutiVelocita = 100;   // volume 0-100; decibel in piu dati alla sola voce; tono e velocita: 100 = normale
-  boolean saluto = false, salutoDaSpento = false;
-  String fraseDetta = "", voceMsg = "";   // voceMsg = esito in attesa che la voce finisca
-  JSONObject voceDa;
-  android.speech.tts.TextToSpeech voce;
-  android.media.audiofx.LoudnessEnhancer spinta;
-  int volumePrima = -1, volumeMio = -1;
-  final Runnable fineSaluto = () -> { if (!saluto) return; if (salutoDaSpento) fineLampo(); else togliVelo(); };
-
-  boolean forseSaluta(long ora) {
-    if (salutiFrasi.length() == 0 || ora - azioneUsata < 3 * BuildConfig.MINUTO_MS || ora - schermoUsato < 3 * BuildConfig.MINUTO_MS) return false;
-    java.util.Calendar c = java.util.Calendar.getInstance();
-    long giorno = c.get(java.util.Calendar.YEAR) * 1000L + c.get(java.util.Calendar.DAY_OF_YEAR);
-    int f = Spie.fascia(giorno, c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE));
-    if (BuildConfig.DEBUG && Log.isLoggable("ROBOTB_SALUTO", Log.DEBUG)) f = 9;   // prova: vale a ogni ora
-    if (f < 0 || prefs.getLong("salutoFatto", 0) == giorno * 10 + f) return false;
-    if (!((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).getActiveRecordingConfigurations().isEmpty()) return false;   // qualcuno ascolta dalla webcam
-    prefs.edit().putLong("salutoFatto", giorno * 10 + f).apply();
-    saluta(prossimaFrase(), null);
-    return true;
-  }
-  String prossimaFrase() {
-    JSONArray l = salutiFrasi;
-    if (l.length() == 0) return "";
-    int n = prefs.getInt("salutoPosto", 0) % l.length();
-    prefs.edit().putInt("salutoPosto", n + 1).apply();
-    return l.optString(n);
-  }
-  // a = comando "saluta" dal foglio (null = saluto da solo)
-  void saluta(String frase, JSONObject a) {
-    if (frase.isEmpty() || !bianchi().isEmpty()) { if (a != null) esito(a, false, frase.isEmpty() ? "nessuna frase in SALUTI" : "c'e un avviso aperto"); return; }
-    boolean spento = !schermoAcceso();
-    mostraVelo(Spie.Colore.MANINA, "");
-    fraseDetta = frase;
-    lampo = saluto = true;
-    salutoDaSpento = spento;
-    lampoWl = accendi(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "robotb:saluto", durata(frase) + 8000);
-    Log.i(TAG, "saluto " + frase);
-    aspettaAcceso(0, () -> {
-      if (!saluto) return;
-      parlaVoce(frase, a);
-      h.postDelayed(fineSaluto, durata(frase));
-    }, () -> { if (saluto) togliVelo(); if (a != null) esito(a, false, "lo schermo non si accende"); });
-  }
-  // Voce del telefono, in italiano, sul canale della sveglia (il telefono e in muto per le notifiche). Alla fine il volume torna com'era.
-  void parlaVoce(String testo, JSONObject a) {
-    if (salutiVoce == 0) { fineVoce(a, "manina senza voce (SALUTI_VOCE = 0)"); return; }
-    zittoVoce();
-    try {
-      android.speech.tts.TextToSpeech[] io = new android.speech.tts.TextToSpeech[1];
-      io[0] = voce = new android.speech.tts.TextToSpeech(this, st -> h.post(() -> {
-        android.speech.tts.TextToSpeech v = io[0];
-        if (v == null || v != voce) return;
-        if (st != android.speech.tts.TextToSpeech.SUCCESS) { zittoVoce(); fineVoce(a, "manina senza voce: la voce del telefono non parte"); return; }
-        int l = v.setLanguage(java.util.Locale.ITALY);
-        if (l < 0) { zittoVoce(); fineVoce(a, "manina senza voce: manca l'italiano (" + l + ")"); return; }
-        if (!saluto) { zittoVoce(); fineVoce(a, "manina tolta prima della voce"); return; }
-        android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
-        int s = android.media.AudioManager.STREAM_ALARM;
-        volumePrima = am.getStreamVolume(s);
-        am.setStreamVolume(s, Math.max(1, Math.round(am.getStreamMaxVolume(s) * salutiVoce / 100f)), 0);
-        volumeMio = am.getStreamVolume(s);
-        v.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM)
-          .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
-        v.setPitch(salutiTono / 100f);
-        v.setSpeechRate(salutiVelocita / 100f);
-        Bundle p = new Bundle();
-        String piu = "";
-        if (salutiForza > 0) try {   // piu forte del massimo del telefono; se non si puo, si parla lo stesso
-          int sessione = am.generateAudioSessionId();
-          spinta = new android.media.audiofx.LoudnessEnhancer(sessione);
-          spinta.setTargetGain(salutiForza * 100);
-          spinta.setEnabled(true);
-          p.putInt(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_SESSION_ID, sessione);
-          piu = " (+" + salutiForza + " dB)";
-        } catch (Exception e) { Log.w(TAG, "spinta: " + e); piu = " (senza spinta: " + e.getMessage() + ")"; }
-        v.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {   // l'esito dice se e uscita davvero tutta
-          volatile long da = 0;
-          @Override public void onStart(String id) { da = SystemClock.uptimeMillis(); }
-          @Override public void onDone(String id) { long ms = SystemClock.uptimeMillis() - da; detta(", detta in " + ms / 1000 + "," + ms % 1000 / 100 + " s"); }
-          @Override public void onError(String id) { detta(", ma si e fermata con un errore"); }
-          void detta(String come) { h.post(() -> { if (v == voce && !voceMsg.isEmpty()) { String m = voceMsg + come; voceMsg = ""; fineVoce(voceDa, m); } }); }
-        });
-        int r = v.speak(testo, android.speech.tts.TextToSpeech.QUEUE_FLUSH, p, "saluto");
-        Log.i(TAG, "voce " + r);
-        if (r != android.speech.tts.TextToSpeech.SUCCESS) { fineVoce(a, "manina, la voce ha dato errore"); return; }
-        voceMsg = "manina con la voce" + piu + ", volume " + volumeMio + " su " + am.getStreamMaxVolume(s);
-        voceDa = a;
-        h.postDelayed(() -> { if (v == voce) zittoVoce(); }, 20000);   // di solito tace prima, quando si toglie la manina
-      }));
-    } catch (Exception e) { Log.w(TAG, "voce: " + e); fineVoce(a, "manina senza voce: " + e.getMessage()); }
-  }
-  void fineVoce(JSONObject a, String msg) {
-    Log.i(TAG, msg);
-    if (saluto && !msg.startsWith("manina con la voce") && velo instanceof android.widget.TextView) ((android.widget.TextView) velo).setText(fraseDetta);   // senza voce si legge
-    if (a != null) esito(a, true, msg);
-  }
-  void zittoVoce() {
-    if (!voceMsg.isEmpty()) { String m = voceMsg + ", interrotta prima della fine"; voceMsg = ""; fineVoce(voceDa, m); }
-    if (voce != null) try { voce.stop(); voce.shutdown(); } catch (Exception e) { }
-    voce = null;
-    if (spinta != null) try { spinta.release(); } catch (Exception e) { }
-    spinta = null;
-    if (volumePrima < 0) return;
-    try {   // se intanto un allarme o un beep ha cambiato il volume, si lascia il suo
-      android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
-      int s = android.media.AudioManager.STREAM_ALARM;
-      if (am.getStreamVolume(s) == volumeMio) am.setStreamVolume(s, volumePrima, 0);
-    } catch (Exception e) { }
-    volumePrima = -1;
-  }
-
   // Rispegne solo se nel frattempo il browser non ha cominciato a lavorare e nessuno ha toccato. Se non risponde non si spegne niente:
   // ci pensa il telefono col suo tempo.
   void fineLampo() {
@@ -649,17 +528,12 @@ public class Guardiano extends AccessibilityService {
     togliVelo();
     android.widget.TextView v = new android.widget.TextView(this);
     v.setBackgroundColor(c.tinta);
-    v.setTextColor(c == Spie.Colore.BIANCO || c == Spie.Colore.MANINA ? android.graphics.Color.BLACK : android.graphics.Color.WHITE);
+    v.setTextColor(c == Spie.Colore.BIANCO ? android.graphics.Color.BLACK : android.graphics.Color.WHITE);
     v.setTextSize(26);
-    if ((c == Spie.Colore.BIANCO || c == Spie.Colore.MANINA) && Build.VERSION.SDK_INT >= 26) v.setAutoSizeTextTypeUniformWithConfiguration(18, 46, 1, android.util.TypedValue.COMPLEX_UNIT_SP);   // piu grande che ci sta
+    if (c == Spie.Colore.BIANCO && Build.VERSION.SDK_INT >= 26) v.setAutoSizeTextTypeUniformWithConfiguration(18, 46, 1, android.util.TypedValue.COMPLEX_UNIT_SP);   // piu grande che ci sta
     v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
     v.setGravity(android.view.Gravity.CENTER);
     v.setPadding(40, 40, 40, 40);
-    if (c == Spie.Colore.MANINA) {
-      int alto = schermo().heightPixels;
-      v.setPadding(40, alto * 3 / 4, 40, alto / 12);   // la scritta c'e solo se la voce manca: sotto il sole
-      v.setBackground(new Manina(android.graphics.BitmapFactory.decodeResource(getResources(), R.drawable.claudio), c.tinta));
-    }
     v.setText(testo);
     v.setOnClickListener(x -> { if (c == Spie.Colore.ARANCIO) zittisci(); togliVelo(); });
     WindowManager.LayoutParams p = new WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -675,7 +549,6 @@ public class Guardiano extends AccessibilityService {
   }
   void togliVelo() {
     lampo = false;
-    if (saluto) { saluto = false; h.removeCallbacks(fineSaluto); zittoVoce(); }
     biancoSu = "";
     h.removeCallbacks(viaVelo);
     if (lampoWl != null && lampoWl.isHeld()) lampoWl.release();
@@ -763,13 +636,6 @@ public class Guardiano extends AccessibilityService {
     ponteOk = SystemClock.elapsedRealtime();
     apkAuto = r.optBoolean("apkAuto", true);
     leggiSpie(r.optJSONObject("spie"));
-    JSONObject sal = r.optJSONObject("saluti");          // ROBOT-X prima della 0.5.19 non lo manda: niente manina
-    JSONArray frasi = sal == null ? null : sal.optJSONArray("frasi");
-    salutiFrasi = frasi == null ? new JSONArray() : frasi;
-    salutiVoce = sal == null ? 0 : Math.max(0, Math.min(100, sal.optInt("voce", 0)));
-    salutiForza = sal == null ? 0 : Math.max(0, Math.min(30, sal.optInt("forza", 0)));
-    salutiTono = sal == null ? 100 : Math.max(50, Math.min(200, sal.optInt("tono", 100)));
-    salutiVelocita = sal == null ? 100 : Math.max(50, Math.min(200, sal.optInt("velocita", 100)));
     JSONObject dove = r.optJSONObject("rete");
     if (dove != null) {   // ponte vecchio senza "rete": il diario resta qui e si rimanda
       if (!mioDiario.isEmpty()) { diario.mandate(mioDiario); prefs.edit().putString("diario", diario.testo()).apply(); }
@@ -892,7 +758,6 @@ public class Guardiano extends AccessibilityService {
         case "aggiorna_app": filoSorveglia.execute(() -> esito(a, chiediAlBrowser("aggiorna", null, 8000) != null, "controllo aggiornamento del robot browser")); return;
         case "aggiorna_controllore": filoSorveglia.execute(() -> esito(a, chiediAlBrowser("aggiorna_controllore", null, 8000) != null, "chiesto al robot browser di aggiornarmi")); return;
         case "installa_webcam": filoSorveglia.execute(() -> esito(a, chiediAlBrowser("installa_webcam", null, 8000) != null, "chiesto al robot browser di installare ROBOT WEBCAM")); return;
-        case "saluta": saluta(t.trim().isEmpty() ? prossimaFrase() : t.trim(), a); return;
         case "webcam": webcam(a, t); return;
         case "riavvia_telefono": riavviaTelefono(a); return;
         case "lista_app": esito(a, true, listaApp()); return;
