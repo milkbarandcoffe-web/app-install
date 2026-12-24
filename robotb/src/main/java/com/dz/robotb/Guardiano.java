@@ -77,7 +77,7 @@ public class Guardiano extends AccessibilityService {
   Future<Bundle> domanda;                       // ultima domanda al robot browser: se e ancora appesa non se ne fanno altre
   volatile Sorveglia.Segni segni = new Sorveglia.Segni();
   volatile String ponte = "", pin = "", dev = "", biscotti = "", versioneBrowser = "?", aggBrowser = "", nota = "";
-  volatile boolean robot = false, apkAuto = true;
+  volatile boolean robot = false, apkAuto = false;   // apkAuto: finche il ponte non risponde niente installazioni da soli (APK_AUTO puo essere no)
   volatile long ponteOk = 0, premiFino = 0;     // elapsedRealtime
   volatile String fotoPronta = null;
   long ultimaSalute = -SALUTE_MS, ultimaFoto = 0;
