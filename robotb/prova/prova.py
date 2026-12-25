@@ -219,7 +219,20 @@ try:
     spie(rosso="ORDINE NON ENTRATO", arancio=[{"k": "A1", "t": "MARIO ROSSI, domani 09:30"}])
     aspetta("    primo lampo rosso", lambda: lampi("ROSSO") > 0, 60)
     ritmo("ROSSO", 62, 2, 4)
-    intero((0xD5, 0, 0), "SPIA ROSSO", "lampo-rosso.raw")
+    azione = lambda n, c, t: json.dump([{"riga": n, "cmd": c, "testo": t}], open(os.path.join(D, "azioni.json"), "w"))
+    flash = lambda: [int(x.split(" ms")[0]) for x in sh("logcat -d -s ROBOTB:I", ok=False).split("flash di ")[1:]]
+    assert flash() and max(flash()) < 1000, "KO   3g. flash troppo lungo: %s" % flash()
+    azione(40, "lampo", "3000")   # i tre colori uno dopo l'altro, lunghi per poterli fotografare
+    for c, tinta in (("VERDE", (0, 0xC8, 0x53)), ("ROSSO", (0xD5, 0, 0)), ("ARANCIO", (0xFF, 0x8F, 0))):
+        intero(tinta, "SPIA " + c, "lampo-%s.raw" % c.lower())
+    time.sleep(6)
+    n, g = len(flash()), [lampi(c) for c in ("VERDE", "ROSSO", "ARANCIO")]
+    azione(41, "lampo", "300")
+    aspetta("    comando lampo: verde, rosso e arancione", lambda: all(lampi(c) > k for c, k in zip(("VERDE", "ROSSO", "ARANCIO"), g)), 60)
+    time.sleep(2)
+    print("     durata dei flash: %s ms" % flash()[n:], flush=True)
+    assert len(flash()) >= n + 3 and max(flash()[n:]) < 1000, "KO   3g. flash troppo lungo"
+    aspetta("    schermo rispento", lambda: not sveglio(), 5)
     t = time.time()   # un lavoro del browser accende lo schermo e arriva in fondo
     comando(31, "click", "TASTO")
     aspetta("    click a schermo spento arrivato", lambda: clic(t), 60)

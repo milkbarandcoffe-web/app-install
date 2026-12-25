@@ -12,6 +12,7 @@ final class Spie {
   }
 
   static final float LUCE = 0.05f;              // quasi al minimo, uguale per lampi e avvisi (Daniel 25/12)
+  static final int LAMPO_MS = 300;              // un flash (Daniel 25/12); si cambia a distanza col comando "lampo"
   static final long VECCHIA_MS = 15 * 60000L;   // ORDINI-X guarda gli ordini ogni 5 minuti: oltre 15 non si sa piu niente
 
   // guasto = da quanto il browser e fermo; etaPonte = da quanto il controllore non riceve risposta; etaOrdini = eta del controllo degli

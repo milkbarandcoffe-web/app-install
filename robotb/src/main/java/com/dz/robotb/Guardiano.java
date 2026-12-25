@@ -460,7 +460,7 @@ public class Guardiano extends AccessibilityService {
     if (velo == null || !spegni) { togliVelo(); return; }
     biancoSu = "";
     lampo = true;
-    fineLampo();
+    fineLampo(0);
   }
   void beep() {
     if (volumeBeep == 0) return;
@@ -499,29 +499,52 @@ public class Guardiano extends AccessibilityService {
     }
   };
   void lampeggia(Spie.Colore c) {
-    mostraVelo(c, c == Spie.Colore.ARANCIO ? "MANCA LA FOTO\n\n" + arancio() : c == Spie.Colore.ROSSO ? (spiaRosso.isEmpty() ? "ROBOT FERMO" : spiaRosso) : "");
+    mostraVelo(c, "");                                   // un flash: nessuna scritta, non ci sarebbe il tempo di leggerla
     lampo = true;
     lampoWl = accendi(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "robotb:lampo", 8000);
     Log.i(TAG, "lampo " + c);
-    aspettaAcceso(0, () -> h.postDelayed(this::fineLampo, c == Spie.Colore.VERDE ? 1000 : 2000),
+    aspettaAcceso(0, () -> fineLampo(prefs.getInt("lampoMs", Spie.LAMPO_MS)),
       () -> { Log.w(TAG, "lampo: lo schermo non si accende"); if (lampo) togliVelo(); });
   }
   // Rispegne solo se nel frattempo il browser non ha cominciato a lavorare e nessuno ha toccato. Se non risponde non si spegne niente:
   // ci pensa il telefono col suo tempo.
-  void fineLampo() {
+  // ms = quanto resta il colore da quando lo schermo e acceso; poi subito nero. Intanto si chiede al browser, cosi spegnere non aspetta.
+  void fineLampo(long ms) {
     if (!lampo) return;
+    long da = SystemClock.uptimeMillis();
+    android.widget.TextView v = velo;
+    h.postDelayed(() -> {
+      if (!lampo || velo != v) return;
+      v.setText("");
+      v.setBackgroundColor(android.graphics.Color.BLACK);
+      Log.i(TAG, "flash di " + (SystemClock.uptimeMillis() - da) + " ms");
+    }, ms);
     filoDomande.execute(() -> {
       Bundle b = null;
       try { b = filoDomande.submit(() -> chiama(BROWSER + ".robot", "occupato", null)).get(1500, TimeUnit.MILLISECONDS); } catch (Exception e) { }
       boolean libero = b != null && !b.getBoolean("occupato", true);
-      h.post(() -> {
+      h.postAtTime(() -> {
         if (!lampo) return;                              // toccato: lo schermo resta acceso
         lampo = false;
         if (lampoWl != null && lampoWl.isHeld()) lampoWl.release();
         if (libero) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
         h.postDelayed(this::togliVelo, libero ? 700 : 0);
-      });
+      }, da + ms);
     });
+  }
+
+  // Comando "lampo": fa vedere un flash verde, uno rosso e uno arancione. testo = durata in ms, che resta anche per i lampi veri; vuoto = quella di adesso.
+  void provaLampi(JSONObject a, String t) {
+    if (!t.trim().isEmpty()) prefs.edit().putInt("lampoMs", Math.max(50, Math.min(3000, Integer.parseInt(t.trim())))).apply();
+    int ms = prefs.getInt("lampoMs", Spie.LAMPO_MS), i = 0;
+    ultimoLampo = SystemClock.elapsedRealtime();         // intanto niente lampi veri
+    for (Spie.Colore c : new Spie.Colore[] { Spie.Colore.VERDE, Spie.Colore.ROSSO, Spie.Colore.ARANCIO })
+      h.postDelayed(() -> {
+        if (velo != null || segni.lavora) return;
+        ultimoLampo = SystemClock.elapsedRealtime();
+        lampeggia(c);
+      }, 1000 + i++ * (ms + 4000L));
+    esito(a, true, "flash verde, rosso e arancione, " + ms + " ms l'uno");
   }
 
   void mostraVelo(Spie.Colore c, String testo) {
@@ -759,6 +782,7 @@ public class Guardiano extends AccessibilityService {
         case "aggiorna_controllore": filoSorveglia.execute(() -> esito(a, chiediAlBrowser("aggiorna_controllore", null, 8000) != null, "chiesto al robot browser di aggiornarmi")); return;
         case "installa_webcam": filoSorveglia.execute(() -> esito(a, chiediAlBrowser("installa_webcam", null, 8000) != null, "chiesto al robot browser di installare ROBOT WEBCAM")); return;
         case "webcam": webcam(a, t); return;
+        case "lampo": provaLampi(a, t); return;
         case "riavvia_telefono": riavviaTelefono(a); return;
         case "lista_app": esito(a, true, listaApp()); return;
         case "disattiva_app": disattivaApp(a, t); return;
