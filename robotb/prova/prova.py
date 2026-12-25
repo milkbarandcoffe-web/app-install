@@ -105,25 +105,26 @@ def luce(titolo):
             return float(x.split("sbrt=")[1].split()[0].rstrip("}"))
 
 
-def cerchio(tinta, foto):
-    """Aspetta un lampo e ne misura la forma: larghezza e altezza del colore (parti dello schermo), angoli neri."""
+def intero(tinta, titolo, foto):
+    """Aspetta un lampo e controlla che riempia lo schermo (bordi e angoli) e che la sua luce sia quasi al minimo."""
     t = time.time()
     while time.time() - t < 90:
         d = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
         w, h = int.from_bytes(d[0:4], "little"), int.from_bytes(d[4:8], "little")
         o = len(d) - w * h * 4
         px = lambda x, y: tuple(d[o + (y * w + x) * 4:o + (y * w + x) * 4 + 3])
-        if o >= 0 and w and px(w // 2, h // 2) == tinta:
-            l = sum(px(x, h // 2) == tinta for x in range(w)) / w
-            a = sum(px(w // 2, y) == tinta for y in range(h)) / w
-            nero = all(px(x, y) == (0, 0, 0) for x in (5, w - 6) for y in (h // 10, h // 2, h * 9 // 10))
+        if o >= 0 and w and px(5, h // 4) == tinta:
+            l = luce(titolo)
+            pieno = all(px(x, y) == tinta for x in (5, w // 2, w - 6) for y in (h // 10, h // 4, h * 3 // 4, h * 9 // 10))
             with open(os.path.join(D, foto), "wb") as f:
                 f.write(d)
-            print("OK       lampo: cerchio largo %.2f e alto %.2f della larghezza, resto nero: %s" % (l, a, nero), flush=True)
-            assert 0.47 <= l <= 0.52 and 0.47 <= a <= 0.52 and nero, "KO   3g. il lampo non e un cerchio di meta schermo"
-            return
+            print("     lampo: schermo intero %s, luce %s" % (pieno, l), flush=True)
+            assert pieno, "KO   3g. il lampo non riempie lo schermo"
+            if l is not None:   # None = lampo gia finito quando si legge la luce: si aspetta il prossimo
+                assert l == 0.05, "KO   3g. luce del lampo"
+                return
         time.sleep(0.2)
-    raise SystemExit("KO   3g. lampo mai fotografato")
+    raise SystemExit("KO   3g. lampo mai fotografato con la sua luce")
 
 
 server = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ponte.py"), D])
@@ -218,7 +219,7 @@ try:
     spie(rosso="ORDINE NON ENTRATO", arancio=[{"k": "A1", "t": "MARIO ROSSI, domani 09:30"}])
     aspetta("    primo lampo rosso", lambda: lampi("ROSSO") > 0, 60)
     ritmo("ROSSO", 62, 2, 4)
-    cerchio((0xD5, 0, 0), "lampo-rosso.raw")
+    intero((0xD5, 0, 0), "SPIA ROSSO", "lampo-rosso.raw")
     t = time.time()   # un lavoro del browser accende lo schermo e arriva in fondo
     comando(31, "click", "TASTO")
     aspetta("    click a schermo spento arrivato", lambda: clic(t), 60)
@@ -248,7 +249,7 @@ try:
     spie(bianco=due[:1], volume=60, beepMin=10)   # nella prova un minuto dura 6 s: promemoria ogni 60 s
     aspetta("    avviso bianco a schermo acceso", lambda: vede() and sveglio(), 60)
     print("     luce dell'avviso bianco: %s" % luce("SPIA BIANCO"), flush=True)
-    assert luce("SPIA BIANCO") == 0.3, "KO   3h. luce dell'avviso bianco"
+    assert luce("SPIA BIANCO") == 0.05, "KO   3h. luce dell'avviso bianco"
     time.sleep(2)
     with open(os.path.join(D, "bianco-1.png"), "wb") as f:
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)

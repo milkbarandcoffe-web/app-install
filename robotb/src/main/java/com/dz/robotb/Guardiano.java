@@ -499,7 +499,7 @@ public class Guardiano extends AccessibilityService {
     }
   };
   void lampeggia(Spie.Colore c) {
-    mostraVelo(c, "");
+    mostraVelo(c, c == Spie.Colore.ARANCIO ? "MANCA LA FOTO\n\n" + arancio() : c == Spie.Colore.ROSSO ? (spiaRosso.isEmpty() ? "ROBOT FERMO" : spiaRosso) : "");
     lampo = true;
     lampoWl = accendi(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "robotb:lampo", 8000);
     Log.i(TAG, "lampo " + c);
@@ -524,11 +524,10 @@ public class Guardiano extends AccessibilityService {
     });
   }
 
-  // testo vuoto = lampo: solo un cerchio largo meta schermo su fondo nero (Daniel 24/12). Con il testo = avviso a schermo pieno.
   void mostraVelo(Spie.Colore c, String testo) {
     togliVelo();
     android.widget.TextView v = new android.widget.TextView(this);
-    if (testo.isEmpty()) v.setBackground(new Cerchio(c.tinta)); else v.setBackgroundColor(c.tinta);
+    v.setBackgroundColor(c.tinta);
     v.setTextColor(c == Spie.Colore.BIANCO ? android.graphics.Color.BLACK : android.graphics.Color.WHITE);
     v.setTextSize(26);
     if (c == Spie.Colore.BIANCO && Build.VERSION.SDK_INT >= 26) v.setAutoSizeTextTypeUniformWithConfiguration(18, 46, 1, android.util.TypedValue.COMPLEX_UNIT_SP);   // piu grande che ci sta
@@ -542,7 +541,7 @@ public class Guardiano extends AccessibilityService {
       android.graphics.PixelFormat.OPAQUE);
     if (c == Spie.Colore.BIANCO) p.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;   // resta acceso finche qualcuno lo tocca
     p.setTitle("SPIA " + c);
-    p.screenBrightness = testo.isEmpty() ? Spie.LUCE_LAMPO : c.luce;
+    p.screenBrightness = Spie.LUCE;
     if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
     if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);
     ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(v, p);

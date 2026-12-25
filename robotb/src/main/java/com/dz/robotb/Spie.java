@@ -5,13 +5,13 @@ package com.dz.robotb;
 
 final class Spie {
   enum Colore {
-    NIENTE(0, 0, 0f), VERDE(60000, 0xFF00C853, 0f), ARANCIO(20000, 0xFFFF8F00, 1f), ROSSO(20000, 0xFFD50000, 0f),
-    BIANCO(0, 0xFFFFFFFF, 0.3f);   // non e un lampo: avviso fisso con beep (Guardiano.giroBianco). 0,3 di luce = circa meta all'occhio (Daniel 24/12)
-    final long ogni; final int tinta; final float luce;   // luce = dell'avviso a schermo pieno; verde e rosso sono solo lampi
-    Colore(long o, int t, float l) { ogni = o; tinta = t; luce = l; }
+    NIENTE(0, 0), VERDE(60000, 0xFF00C853), ARANCIO(20000, 0xFFFF8F00), ROSSO(20000, 0xFFD50000),
+    BIANCO(0, 0xFFFFFFFF);   // non e un lampo: avviso fisso con beep (Guardiano.giroBianco)
+    final long ogni; final int tinta;
+    Colore(long o, int t) { ogni = o; tinta = t; }
   }
 
-  static final float LUCE_LAMPO = 0.3f;         // uguale per tutti i lampi
+  static final float LUCE = 0.05f;              // quasi al minimo, uguale per lampi e avvisi (Daniel 25/12)
   static final long VECCHIA_MS = 15 * 60000L;   // ORDINI-X guarda gli ordini ogni 5 minuti: oltre 15 non si sa piu niente
 
   // guasto = da quanto il browser e fermo; etaPonte = da quanto il controllore non riceve risposta; etaOrdini = eta del controllo degli
